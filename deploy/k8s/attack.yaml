@@ -1,0 +1,54 @@
+# =============================================================================
+# Sirius Bank — AI attacker Job (concrete chiangyaw/sirius image)
+# =============================================================================
+# The AI attacker, run as a one-shot Job. Apply this AFTER all-in-one.yaml is up
+# to launch the full kill chain (Spring4Shell -> webshell -> drain funds ->
+# root -> dump DB -> exfil to C2):
+#
+#   kubectl apply -f deploy/k8s/attack.yaml
+#   kubectl -n sirius-bank logs -f job/sirius-attack
+#
+# LLM mode vs scripted mode:
+#   If the sirius-secrets Secret with an ANTHROPIC_API_KEY exists, the LLM agent
+#   drives the attack. Otherwise it auto-falls back to a deterministic scripted
+#   attacker (same kill chain, no key needed). To enable the LLM agent:
+#
+#   kubectl -n sirius-bank create secret generic sirius-secrets \
+#     --from-literal=ANTHROPIC_API_KEY="sk-ant-..." \
+#     --from-literal=SIRIUS_MODEL="claude-opus-4-8"
+#
+# Re-run: `kubectl -n sirius-bank delete job sirius-attack` before re-applying.
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sirius-attack
+  namespace: sirius-bank
+  labels: { app: sirius, segment: external }
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: sirius, segment: external }
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: sirius
+          image: docker.io/chiangyaw/sirius:latest
+          imagePullPolicy: Always
+          args: ["attack"]
+          env:
+            - { name: TARGET_URL, value: "http://api:8080" }
+            - { name: C2_URL, value: "http://c2:9000" }
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sirius-secrets
+                  key: ANTHROPIC_API_KEY
+                  optional: true
+            - name: SIRIUS_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: sirius-secrets
+                  key: SIRIUS_MODEL
+                  optional: true

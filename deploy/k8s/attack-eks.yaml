@@ -1,0 +1,59 @@
+# =============================================================================
+# Sirius Bank — AI attacker Job targeting the PUBLIC web FQDN (EKS)
+# =============================================================================
+# Runs the AI-powered Sirius attacker against the public NLB endpoint created by
+# eks.yaml — so the whole kill chain traverses the same public IP/FQDN a real
+# internet attacker would hit. (nginx proxies /api/ AND *.jsp to the backend, so
+# the exploit and the dropped webshell are both reachable via the one endpoint.)
+#
+# TARGET_URL is a placeholder (__TARGET_URL__); fill it with the live NLB
+# hostname at apply time:
+#
+#   EP=$(kubectl -n sirius-bank get svc web \
+#          -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+#   # (optional) enable the LLM agent; omit to run the deterministic scripted attack:
+#   kubectl -n sirius-bank create secret generic sirius-secrets \
+#     --from-literal=ANTHROPIC_API_KEY="sk-ant-..." \
+#     --from-literal=SIRIUS_MODEL="claude-opus-4-8"
+#
+#   sed "s#__TARGET_URL__#http://$EP#" deploy/k8s/attack-eks.yaml | kubectl apply -f -
+#   kubectl -n sirius-bank logs -f job/sirius-attack
+#
+# Re-run: kubectl -n sirius-bank delete job sirius-attack   (then re-apply)
+#
+# NOTE: C2_URL stays in-cluster (http://c2:9000) — the exfil curl executes ON
+# the compromised api container and posts to the internal C2 listener.
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sirius-attack
+  namespace: sirius-bank
+  labels: { app: sirius, segment: external }
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: sirius, segment: external }
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: sirius
+          image: docker.io/chiangyaw/sirius:latest
+          imagePullPolicy: Always
+          args: ["attack"]
+          env:
+            - { name: TARGET_URL, value: "__TARGET_URL__" }
+            - { name: C2_URL, value: "http://c2:9000" }
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sirius-secrets
+                  key: ANTHROPIC_API_KEY
+                  optional: true
+            - name: SIRIUS_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: sirius-secrets
+                  key: SIRIUS_MODEL
+                  optional: true
