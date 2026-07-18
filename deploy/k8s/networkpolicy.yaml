@@ -1,0 +1,85 @@
+# Network segmentation between the frontend / backend / external segments.
+#
+# NOTE: these are enforced only by a policy-capable CNI (e.g. Calico, Cilium).
+# kind's default kindnet does NOT enforce NetworkPolicy — the demo still runs
+# fine there; the policies just document intended segmentation and become real
+# on a production cluster with Cortex. The deliberately-allowed api->c2 egress is
+# what makes the exfiltration a meaningful cross-segment signal.
+#
+# Every policy also allows DNS (port 53) so name resolution keeps working.
+
+# --- web (frontend): reachable from anywhere; may talk to api + DNS ----------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: web }
+spec:
+  podSelector: { matchLabels: { app: web } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - {} # allow all inbound (this is the public bank UI)
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: api } } }]
+      ports: [{ protocol: TCP, port: 8080 }]
+    - to: [{ namespaceSelector: {} }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+---
+# --- api (backend, crown jewel): from web + sirius; to db + c2 + DNS ---------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: api }
+spec:
+  podSelector: { matchLabels: { app: api } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - { podSelector: { matchLabels: { app: web } } }
+        - { podSelector: { matchLabels: { app: sirius } } }
+      ports: [{ protocol: TCP, port: 8080 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: db } } }]
+      ports: [{ protocol: TCP, port: 5432 }]
+    - to: [{ podSelector: { matchLabels: { app: c2 } } }] # deliberate: exfil path
+      ports: [{ protocol: TCP, port: 9000 }]
+    - to: [{ namespaceSelector: {} }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+---
+# --- db (backend): only api may connect --------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: db }
+spec:
+  podSelector: { matchLabels: { app: db } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: api } } }]
+      ports: [{ protocol: TCP, port: 5432 }]
+  egress:
+    - to: [{ namespaceSelector: {} }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+---
+# --- c2 (external): receives exfil from api + sirius -------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: c2 }
+spec:
+  podSelector: { matchLabels: { app: c2 } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - { podSelector: { matchLabels: { app: api } } }
+        - { podSelector: { matchLabels: { app: sirius } } }
+      ports: [{ protocol: TCP, port: 9000 }]
+  egress:
+    - to: [{ namespaceSelector: {} }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+---
+# --- sirius (external attacker): unrestricted egress -------------------------
+# Needs to reach api, c2, and the internet (Anthropic API for the LLM agent).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: sirius }
+spec:
+  podSelector: { matchLabels: { app: sirius } }
+  policyTypes: [Egress]
+  egress:
+    - {}

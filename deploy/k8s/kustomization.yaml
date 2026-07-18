@@ -1,0 +1,18 @@
+# The bank + attacker infrastructure. The attack Job (sirius.yaml) is applied
+# separately so you control when the kill chain fires.
+#
+# Image references use ${REGISTRY}; deploy.sh renders them with envsubst before
+# applying. secret.example.yaml is documentation only (deploy.sh creates the
+# real Secret from $ANTHROPIC_API_KEY), so it is not listed here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: sirius-bank
+
+resources:
+  - namespace.yaml
+  - db.yaml
+  - api.yaml
+  - web.yaml
+  - c2.yaml
+  - networkpolicy.yaml

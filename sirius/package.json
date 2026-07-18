@@ -1,0 +1,19 @@
+{
+  "name": "sirius-attacker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AI-powered attacker + C2 exfil listener for the Sirius Bank Cortex demo (SANDBOX ONLY).",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "attack": "node src/index.js attack",
+    "attack:scripted": "node src/index.js attack --scripted",
+    "c2": "node src/index.js c2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.112.0",
+    "zod": "^3.25.0"
+  }
+}

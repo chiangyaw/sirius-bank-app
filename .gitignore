@@ -1,0 +1,13 @@
+# Node
+node_modules/
+npm-debug.log*
+
+# Java build output
+services/api/target/
+
+# Attacker loot / local data
+**/loot/
+*.local
+
+# Editor/OS cruft
+.DS_Store

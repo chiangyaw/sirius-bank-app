@@ -1,0 +1,38 @@
+# The AI attacker, run as a one-shot Job. Apply this to launch the kill chain:
+#   kubectl -n sirius-bank apply -f deploy/k8s/sirius.yaml
+#   kubectl -n sirius-bank logs -f job/sirius-attack
+#
+# If the api-key Secret is present the LLM agent runs; otherwise it auto-falls
+# back to the deterministic scripted attacker (same kill chain, no key needed).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sirius-attack
+  labels: { app: sirius, segment: external }
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: sirius, segment: external }
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: sirius
+          image: ${REGISTRY}/sirius:latest
+          imagePullPolicy: IfNotPresent
+          args: ["attack"]
+          env:
+            - { name: TARGET_URL, value: "http://api:8080" }
+            - { name: C2_URL, value: "http://c2:9000" }
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sirius-secrets
+                  key: ANTHROPIC_API_KEY
+                  optional: true
+            - name: SIRIUS_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: sirius-secrets
+                  key: SIRIUS_MODEL
+                  optional: true
