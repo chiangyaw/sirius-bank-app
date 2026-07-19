@@ -13,6 +13,9 @@ spec:
     metadata:
       labels: { app: c2, segment: external }
     spec:
+      # Prevent k8s from injecting the "c2" Service link env C2_PORT=tcp://<ip>:9000,
+      # which would shadow the port config and crash the listener (see sirius config.js).
+      enableServiceLinks: false
       containers:
         - name: c2
           image: ${REGISTRY}/sirius:latest

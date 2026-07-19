@@ -8,7 +8,13 @@
 
 export const TARGET_URL = process.env.TARGET_URL || "http://api:8080";
 export const C2_URL = process.env.C2_URL || "http://c2:9000";
-export const C2_PORT = parseInt(process.env.C2_PORT || "9000", 10);
+// NOTE: when a Service named "c2" exists in the namespace, Kubernetes injects a
+// Docker-style service-link env var C2_PORT="tcp://<ip>:9000", which is NOT a
+// bare port number. That string is truthy, so `|| "9000"` never fires and
+// parseInt returns NaN -> server.listen crashes. Guard against any non-integer
+// value (injected link, empty, garbage) by falling back to 9000.
+const c2PortParsed = parseInt(process.env.C2_PORT || "9000", 10);
+export const C2_PORT = Number.isInteger(c2PortParsed) ? c2PortParsed : 9000;
 
 // The attacker LLM. Defaults to Anthropic's most capable model; override with
 // SIRIUS_MODEL (e.g. claude-sonnet-5) for faster/cheaper runs.
