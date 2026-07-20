@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Bootstrap the Sirius attacker/C2 box: install Docker, drop attack.sh, pre-pull
+# the image. Does NOT auto-fire the attack — run it on demand over SSM.
+set -euxo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y docker.io ca-certificates
+systemctl enable --now docker
+
+mkdir -p /opt/sirius
+echo "${attack_script_b64}" | base64 -d > /opt/sirius/attack.sh
+chmod +x /opt/sirius/attack.sh
+
+# Pre-pull the attacker/C2 image so the demo starts fast (best-effort).
+docker pull "${image}" || true
+
+cat > /etc/motd <<'MOTD'
+Sirius Bank attacker/C2 box (DEMO ONLY).
+Launch the kill chain:
+  sudo /opt/sirius/attack.sh --target http://<bank-web-endpoint>
+Stop the C2 listener:
+  sudo /opt/sirius/attack.sh --stop
+MOTD

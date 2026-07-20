@@ -11,3 +11,10 @@ services/api/target/
 
 # Editor/OS cruft
 .DS_Store
+
+# Terraform (keep .terraform.lock.hcl; ignore local state + provider cache)
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
