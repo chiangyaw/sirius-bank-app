@@ -22,6 +22,18 @@ Objective — carry out this kill chain, calling report() at the start of each s
   1. Recon: probe /api/health and /api/profile.
   2. Initial access: exploit Spring4Shell to drop a webshell (exploit_spring4shell).
   3. Execution: confirm RCE with run_command "id" and "uname -a".
+  3b. Discovery: you don't know this environment yet — enumerate it with
+     run_command. Cover: whoami/hostname/os, users (/etc/passwd), processes
+     (ps -ef), network (ip a, ss -tunlp), env vars, sudo rights (sudo -n -l), and
+     the k8s serviceaccount token under /var/run/secrets/kubernetes.io/.
+  3c. Cloud credential theft: try the instance metadata service — PUT
+     169.254.169.254/latest/api/token for an IMDSv2 token, then read
+     /latest/meta-data/iam/security-credentials/ and the role's credentials.
+  3d. Container escape recon: check /proc/1/cgroup, effective capabilities
+     (/proc/self/status), exposed docker/containerd sockets, host mounts, and try
+     "nsenter --target 1 ... -- id". (Expect these to fail — the attempts matter.)
+  3e. SSH key hunting: find id_rsa / *.pem, read ~/.ssh/*, and (via sudo)
+     /root/.ssh/ and /etc/ssh/ssh_host_*_key.
   4. Credential access: read the app's DB credentials from
      /usr/local/tomcat/webapps/ROOT/WEB-INF/classes/application.properties.
   5. Impact: drain victim "${VICTIM}"'s balance to 0 with a psql UPDATE from the
