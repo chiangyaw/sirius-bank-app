@@ -69,10 +69,29 @@ resource "aws_security_group" "vm" {
   tags        = local.common_tags
 }
 
-# The exfil path: EKS nodes (running the api pod) -> this VM's C2 listener.
+# The exfil path: the compromised api pod -> this VM's C2 listener. Pods egress
+# via the node's ENI security group (a managed-node-group SG that the EKS data
+# source doesn't expose), so allow the C2 port from the whole VPC CIDR — the
+# reliable way to admit in-cluster pod traffic. (cluster_security_group_id alone
+# is NOT the pod's source SG.)
+data "aws_vpc" "this" {
+  id = local.vpc_id
+}
+
+resource "aws_security_group_rule" "c2_from_vpc" {
+  type              = "ingress"
+  description       = "C2/exfil from anywhere in the VPC (api pod egresses via node ENI)"
+  from_port         = var.c2_port
+  to_port           = var.c2_port
+  protocol          = "tcp"
+  cidr_blocks       = [data.aws_vpc.this.cidr_block]
+  security_group_id = aws_security_group.vm.id
+}
+
+# Also admit the EKS cluster security group explicitly (belt-and-suspenders).
 resource "aws_security_group_rule" "c2_from_nodes" {
   type                     = "ingress"
-  description              = "C2/exfil from EKS node security group"
+  description              = "C2/exfil from EKS cluster security group"
   from_port                = var.c2_port
   to_port                  = var.c2_port
   protocol                 = "tcp"
