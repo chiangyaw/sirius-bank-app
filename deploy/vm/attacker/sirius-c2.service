@@ -1,0 +1,23 @@
+# Sirius C2 exfil listener — the attacker's external infrastructure (DEMO ONLY).
+#
+# Installed to /etc/systemd/system/sirius-c2.service by ../install.sh. Runs the
+# native Node C2 (sirius/src/c2.js) that receives the customer PII POSTed by the
+# webshell on the bank box — a real cross-host egress out of the bank VM. Always
+# on; run.sh fires the attack against it.
+[Unit]
+Description=Sirius C2 exfil listener (DEMO ONLY)
+After=network.target
+
+[Service]
+Type=simple
+User=sirius
+Group=sirius
+WorkingDirectory=/opt/sirius/app
+Environment=C2_PORT=9000
+Environment=LOOT_DIR=/opt/sirius/loot
+ExecStart=/usr/bin/node /opt/sirius/app/src/index.js c2
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

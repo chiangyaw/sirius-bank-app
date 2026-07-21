@@ -1,0 +1,26 @@
+# Sirius Bank API — standalone Tomcat 9.0.60 (Spring4Shell-vulnerable, DEMO ONLY).
+#
+# Installed to /etc/systemd/system/sirius-tomcat.service by ../install.sh.
+# Runs Tomcat as the unprivileged 'tomcat' user so the attacker's jump to uid 0
+# (via passwordless sudo / the SUID 'backup' helper) is a real, observable
+# transition for Cortex XDR — exactly like the container's `gosu tomcat`.
+[Unit]
+Description=Sirius Bank API (Tomcat 9.0.60, DEMO ONLY - intentionally vulnerable)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=forking
+User=tomcat
+Group=tomcat
+Environment=JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+Environment=CATALINA_HOME=/usr/local/tomcat
+Environment=CATALINA_BASE=/usr/local/tomcat
+Environment=CATALINA_PID=/usr/local/tomcat/temp/tomcat.pid
+ExecStart=/usr/local/tomcat/bin/startup.sh
+ExecStop=/usr/local/tomcat/bin/shutdown.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
