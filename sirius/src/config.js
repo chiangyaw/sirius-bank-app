@@ -20,6 +20,30 @@ export const C2_PORT = Number.isInteger(c2PortParsed) ? c2PortParsed : 9000;
 // SIRIUS_MODEL (e.g. claude-sonnet-5) for faster/cheaper runs.
 export const SIRIUS_MODEL = process.env.SIRIUS_MODEL || "claude-opus-4-8";
 
+// Operating system of the VICTIM bank box. The same app source runs on both, so
+// only the OS glue differs: the webshell command interpreter (/bin/sh vs
+// cmd.exe), filesystem paths, the privesc foothold, and the exfil temp file.
+//   * "linux"   (default) — the k8s / Ubuntu-VM lab (deploy/k8s, deploy/vm)
+//   * "windows" — the Windows Server lab (deploy/vm-windows), for showing an
+//                 endpoint sensor detect the same kill chain on Windows
+export const TARGET_OS = (process.env.TARGET_OS || "linux").toLowerCase();
+export const IS_WINDOWS = TARGET_OS === "windows";
+
+// OS-derived paths the attacker hardcodes post-exploitation. Windows uses the
+// fixed C:\tomcat layout the deploy/vm-windows installer provisions; Linux uses
+// the /usr/local/tomcat layout shared by the container and Ubuntu-VM ports.
+export const PATHS = IS_WINDOWS
+  ? {
+      tomcatWebroot: "C:\\tomcat\\webapps\\ROOT",
+      appProperties: "C:\\tomcat\\webapps\\ROOT\\WEB-INF\\classes\\application.properties",
+      loot: "C:\\Windows\\Temp\\loot.csv",
+    }
+  : {
+      tomcatWebroot: "/usr/local/tomcat/webapps/ROOT",
+      appProperties: "/usr/local/tomcat/webapps/ROOT/WEB-INF/classes/application.properties",
+      loot: "/tmp/loot.csv",
+    };
+
 // Name of the JSP webshell dropped via Spring4Shell -> served at /<name>.jsp.
 export const WEBSHELL_NAME = process.env.WEBSHELL_NAME || "shell";
 

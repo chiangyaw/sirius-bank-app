@@ -13,6 +13,7 @@
 #   sudo deploy/vm/attacker/run.sh --target http://<bank-vm-ip>
 #   ANTHROPIC_API_KEY=sk-ant-... sudo -E deploy/vm/attacker/run.sh -t http://<bank>  # LLM mode
 #   sudo deploy/vm/attacker/run.sh --target http://<bank> --scripted                 # force scripted
+#   sudo deploy/vm/attacker/run.sh --target http://<win-bank> --windows              # Windows target
 #   sudo deploy/vm/attacker/run.sh --stop                                            # stop C2
 #
 # DEMO ONLY — run only against the lab bank you control.
@@ -32,6 +33,9 @@ ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
 # Postgres is local — so the attacker must build them with host 127.0.0.1
 # (the k8s "db" service name does not exist on a VM).
 DB_HOST="${DB_HOST:-127.0.0.1}"
+# OS of the victim bank box: "linux" (default) or "windows". Windows drives the
+# deploy/vm-windows target — flips the webshell shell, paths, and privesc/exfil.
+TARGET_OS="${TARGET_OS:-linux}"
 SCRIPTED=0
 STOP=0
 
@@ -51,6 +55,8 @@ while [[ $# -gt 0 ]]; do
     --target=*)   TARGET_URL="${1#*=}"; shift ;;
     --c2-host)    C2_HOST="$2"; shift 2 ;;
     --c2-port)    C2_PORT="$2"; shift 2 ;;
+    --target-os)  TARGET_OS="$2"; shift 2 ;;
+    --windows)    TARGET_OS="windows"; shift ;;
     --scripted)   SCRIPTED=1; shift ;;
     --stop)       STOP=1; shift ;;
     -h|--help)    usage 0 ;;
@@ -87,7 +93,7 @@ fi
 [[ -n "${C2_HOST:-}" ]] || die "could not auto-detect this host's IP; pass --c2-host <ip>"
 C2_URL="http://${C2_HOST}:${C2_PORT}"
 
-say "target : ${TARGET_URL}"
+say "target : ${TARGET_URL}  (${TARGET_OS})"
 say "c2     : ${C2_URL}  (exfil lands on this box)"
 if [[ -n "$ANTHROPIC_API_KEY" && "$SCRIPTED" -eq 0 ]]; then
   say "mode   : LLM agent (${SIRIUS_MODEL})"
@@ -127,6 +133,7 @@ ATTACK_ENV=(
   "C2_HOST=${C2_HOST}"
   "C2_PORT=${C2_PORT}"
   "DB_HOST=${DB_HOST}"
+  "TARGET_OS=${TARGET_OS}"
 )
 ATTACK_ARGS=(attack)
 if [[ -n "$ANTHROPIC_API_KEY" && "$SCRIPTED" -eq 0 ]]; then

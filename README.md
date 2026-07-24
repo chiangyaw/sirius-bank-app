@@ -87,12 +87,30 @@ artifact/signal produced at each stage. A presenter script lives in
 | 6 | Dump customer table | T1005 | bulk DB read |
 | 7 | Exfiltrate PII to C2 | T1041 | outbound to external segment |
 
+## Deployment options
+
+The Quick start above uses Kubernetes. The **same** lab (same app source, same attacker,
+same kill chain) also ships as native VM packagings — no Docker/Kubernetes:
+
+| Target | Where | How to attack it |
+|--------|-------|------------------|
+| Kubernetes | [`deploy/k8s/`](deploy/k8s/) | `deploy/k8s/sirius.yaml` |
+| Linux (Ubuntu VM) | [`deploy/vm/`](deploy/vm/) | `deploy/vm/attacker/run.sh --target http://<bank>` |
+| **Windows Server VM** | [`deploy/vm-windows/`](deploy/vm-windows/) | `deploy/vm/attacker/run.sh --target http://<bank> --windows` |
+
+The Windows target ([`deploy/vm-windows/`](deploy/vm-windows/)) exists to showcase an
+endpoint/XDR agent detecting the identical kill chain on Windows — the attacker flips to
+`cmd.exe`, Windows paths, and a **service-hijack privesc to SYSTEM** (`SiriusBackup`) via
+`TARGET_OS=windows`. One Linux attacker box drives either OS.
+
 ## Layout
 
 ```
 services/{web,api,db}   the bank
-sirius/                 the AI attacker app
+sirius/                 the AI attacker app (OS-portable: TARGET_OS=linux|windows)
 deploy/k8s/             Kubernetes manifests (kustomize)
+deploy/vm/              native Ubuntu-VM port (bank + Linux attacker)
+deploy/vm-windows/      native Windows Server port (bank; driven by the Linux attacker)
 scripts/                build / deploy / reset / kind helpers
 docs/                   kill-chain, demo-runbook
 ```
