@@ -12,7 +12,7 @@ import java.util.Map;
  * Standard customer login. Susan authenticates here from the web UI.
  *
  * NOTE (weak-by-design): passwords are stored/compared in plaintext and the query
- * is intentionally simple — this demo is about the exploit chain and Cortex
+ * is intentionally simple — this demo is about the exploit chain and its
  * detection, not about being a hardened auth service.
  */
 @RestController

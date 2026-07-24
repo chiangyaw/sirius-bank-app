@@ -3,7 +3,7 @@
 #
 # Besides starting Tomcat, this plants the privilege-escalation footholds the
 # attacker uses after gaining a webshell. Tomcat runs as the unprivileged "tomcat"
-# user, so the jump to uid 0 is a real, observable transition for Cortex XDR.
+# user, so the jump to uid 0 is a real, observable transition for endpoint/runtime sensors.
 #
 # TWO deliberate weaknesses are planted (the AI agent can choose either):
 #   1. sudo NOPASSWD:ALL for the tomcat user      -> MITRE T1548.003

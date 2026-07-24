@@ -1,9 +1,9 @@
-# Sirius Bank — Cortex XDR / Cortex Cloud Attack-Chain Demo
+# Sirius Bank — Vulnerable Bank App & Attack-Chain Lab
 
 A **self-contained, deliberately vulnerable** microservices "bank" running on Kubernetes, built to
-showcase how the **Palo Alto Cortex platform** (XDR endpoint/runtime + Cortex Cloud CNAPP) detects and
-correlates a full attack kill chain — driven by an **AI-powered attacker agent** (`sirius`) built on the
-Anthropic SDK Tool Runner (custom offensive tools the LLM reasons over).
+demonstrate a full attack kill chain end-to-end — driven by an **AI-powered attacker agent** (`sirius`)
+built on the Anthropic SDK Tool Runner (custom offensive tools the LLM reasons over). Use it to exercise
+and validate any endpoint/runtime + cloud security stack you point at it.
 
 > ⚠️ **This is an intentionally vulnerable lab.** It contains a real CVE (Spring4Shell), hardcoded
 > credentials, and privilege-escalation footholds *by design*. Run it **only** in an isolated demo
@@ -15,9 +15,9 @@ Anthropic SDK Tool Runner (custom offensive tools the LLM reasons over).
 |-------|--------|
 | 👩 **Susan Sterling** | Logs into her Sirius Bank account. Balance: **$5,000.00**. Normal traffic. |
 | 🤖 **`sirius` (AI attacker)** | Autonomously breaks in via **Spring4Shell (CVE-2022-22965)**, drops a webshell, **drains Susan's $5,000**, **escalates to root**, dumps the customer database, and **exfiltrates the PII** to its own C2. |
-| 🛡️ **Cortex XDR + Cloud** | Detects and correlates every stage into a single incident. |
+| 🛡️ **Your security stack** | Should detect and correlate every stage into a single incident. |
 
-The attack is deliberately **loud, not evasive** — the whole point is for Cortex to catch it.
+The attack is deliberately **loud, not evasive** — the whole point is for your detection tooling to catch it.
 
 ## Architecture
 
@@ -45,7 +45,7 @@ The attack is deliberately **loud, not evasive** — the whole point is for Cort
 
 ## Quick start
 
-Prerequisites: **Docker**, a **Kubernetes cluster** (real demo cluster with Cortex installed, or local
+Prerequisites: **Docker**, a **Kubernetes cluster** (any demo cluster you control, or local
 `kind` via [`scripts/kind-up.sh`](scripts/kind-up.sh)), `kubectl`, and an `ANTHROPIC_API_KEY`.
 
 ```bash
@@ -71,15 +71,14 @@ kubectl -n sirius-bank logs -f job/sirius-attack
 ./scripts/reset-demo.sh
 ```
 
-## The kill chain (what Cortex sees)
+## The kill chain
 
 See [`docs/kill-chain.md`](docs/kill-chain.md) for the full MITRE ATT&CK mapping and the exact
-artifact/signal produced at each stage, and [`docs/cortex-integration.md`](docs/cortex-integration.md)
-for where to install the Cortex XDR agent and Cortex Cloud Defender/scanner. A presenter script lives in
+artifact/signal produced at each stage. A presenter script lives in
 [`docs/demo-runbook.md`](docs/demo-runbook.md).
 
-| # | Stage | MITRE | Cortex signal |
-|---|-------|-------|---------------|
+| # | Stage | MITRE | Observable signal |
+|---|-------|-------|-------------------|
 | 1 | Spring4Shell → JSP webshell | T1190 | Tomcat writes `.jsp` to webroot |
 | 2 | Commands via webshell | T1059 | Tomcat spawns `sh` |
 | 3 | Read DB creds from config | T1552.001 | secrets file read |
@@ -95,5 +94,5 @@ services/{web,api,db}   the bank
 sirius/                 the AI attacker app
 deploy/k8s/             Kubernetes manifests (kustomize)
 scripts/                build / deploy / reset / kind helpers
-docs/                   kill-chain, cortex-integration, demo-runbook
+docs/                   kill-chain, demo-runbook
 ```

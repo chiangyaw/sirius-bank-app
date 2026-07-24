@@ -1,4 +1,4 @@
-// Attacker tool implementations for the Sirius Bank Cortex demo.
+// Attacker tool implementations for the Sirius Bank vulnerable-app demo.
 //
 // Each raw function is a single, self-contained kill-chain primitive. They are
 // used two ways:
@@ -207,7 +207,7 @@ export async function exfiltrateCustomerDb() {
  * sts/iam calls; the CLI auto-loads the instance role's temporary credentials
  * from IMDS (169.254.169.254). On a least-privilege role the iam:* calls return
  * AccessDenied — that is still a real, CloudTrail-logged recon attempt (and a
- * Cortex Cloud signal); sts:GetCallerIdentity always succeeds and confirms the
+ * cloud-security signal); sts:GetCallerIdentity always succeeds and confirms the
  * assumed-role identity. MITRE T1580 (Cloud Infrastructure Discovery),
  * T1087.004 (Cloud Account Discovery), T1069.003 (Cloud Groups).
  */

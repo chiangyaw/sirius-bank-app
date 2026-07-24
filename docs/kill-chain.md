@@ -1,15 +1,16 @@
-# Kill Chain — MITRE ATT&CK mapping & Cortex signals
+# Kill Chain — MITRE ATT&CK mapping & detection signals
 
 This is the exact sequence the `sirius` attacker executes (identical in LLM and
-`--scripted` modes), the artifact each stage leaves behind, and what the Cortex
-platform observes. The attack is deliberately **loud, not evasive** — the point
-is for Cortex to catch every stage and correlate them into one incident.
+`--scripted` modes), the artifact each stage leaves behind, and what a security
+stack should observe. The attack is deliberately **loud, not evasive** — the
+point is for your detection tooling to catch every stage and correlate them into
+one incident.
 
 Actors: 👩 **Susan Sterling** (victim, balance $5,000) · 🤖 **`sirius`** (AI
-attacker in the external segment) · 🛡️ **Cortex XDR + Cloud**.
+attacker in the external segment) · 🛡️ **your security stack** (endpoint/runtime + cloud).
 
-| # | Stage | MITRE | What `sirius` does | Artifact / signal Cortex sees |
-|---|-------|-------|--------------------|-------------------------------|
+| # | Stage | MITRE | What `sirius` does | Artifact / observable signal |
+|---|-------|-------|--------------------|------------------------------|
 | 0 | Baseline | — | Susan logs in from the web UI (`web` → `api` → `db`) | Normal auth + balance read; `transactions` login row. Establishes the benign baseline. |
 | 1 | Recon | T1595 | `GET /api/health`, `GET /api/profile` from the external segment | Unusual inbound HTTP to the API from the attacker pod |
 | 2 | Initial Access | **T1190** | Spring4Shell (CVE-2022-22965): POST crafted `class.module.classLoader.resources.context.parent.pipeline.first.*` params to `/api/profile`, reconfiguring Tomcat's AccessLogValve to write `shell.jsp` into `webapps/ROOT/` | **Tomcat process writes a `.jsp` file into the web root** — the signature Spring4Shell artifact; new executable content on a server workload |
@@ -39,9 +40,9 @@ attacker in the external segment) · 🛡️ **Cortex XDR + Cloud**.
 
 ## The correlated incident
 
-Individually each event is suspicious; together they are unmistakable. Cortex
-should link: `.jsp` write → `java` spawns `sh` → secrets file read → DB write
-draining an account → uid→0 → bulk PII read → outbound to the external segment —
-into **one** incident spanning the `api` workload, the `db`, and the external
-`c2`, driven by the `sirius` pod. That single-timeline correlation across
-endpoint (XDR) and cloud/runtime (Cortex Cloud) is the value story.
+Individually each event is suspicious; together they are unmistakable. A security
+stack should link: `.jsp` write → `java` spawns `sh` → secrets file read → DB
+write draining an account → uid→0 → bulk PII read → outbound to the external
+segment — into **one** incident spanning the `api` workload, the `db`, and the
+external `c2`, driven by the `sirius` pod. That single-timeline correlation across
+endpoint/runtime and cloud is the value story.

@@ -3,7 +3,7 @@
 Run the **exact same** deliberately-vulnerable lab as [`deploy/k8s/`](../k8s/), but
 **natively on Ubuntu VMs with no Docker/Kubernetes anywhere**. Same app source
 ([`services/`](../../services/)), same AI attacker ([`sirius/`](../../sirius/)), same
-kill chain and Cortex signals — only the packaging differs.
+kill chain and detection signals — only the packaging differs.
 
 > ⚠️ **Intentionally vulnerable lab.** Real CVE (Spring4Shell), hardcoded creds,
 > privesc footholds *by design*, fake data. Run only on isolated VMs you control.
@@ -26,7 +26,7 @@ kill chain and Cortex signals — only the packaging differs.
 - **Attacker VM**: the `sirius` attacker + C2 exfil listener, run natively via Node 20.
 
 The PII exfil is a **real cross-host egress** from the bank box to the attacker's C2 —
-the clean endpoint-detection story for Cortex XDR on the bank VM.
+the clean endpoint-detection story for whatever EDR/runtime sensor runs on the bank VM.
 
 ## Prerequisites
 
@@ -76,13 +76,13 @@ sudo deploy/vm/attacker/run.sh --stop
 Watch Susan's balance go to **$0.00** in the bank UI; the received customer PII lands in
 `/opt/sirius/loot/` on the attacker box (`journalctl -u sirius-c2 -f`).
 
-## Kill chain & Cortex signals (host-native)
+## Kill chain & detection signals (host-native)
 
 Same stages as the [top-level README](../../README.md) / [docs/kill-chain.md](../../docs/kill-chain.md),
 now observable directly on the **host** (not a container runtime):
 
-| # | Stage | What Cortex sees on the bank VM |
-|---|-------|---------------------------------|
+| # | Stage | What a sensor sees on the bank VM |
+|---|-------|-----------------------------------|
 | 1 | Spring4Shell → JSP webshell | Tomcat writes `.jsp` under `/usr/local/tomcat/webapps/ROOT/` |
 | 2 | Commands via webshell | `tomcat` user spawns `sh` |
 | 3 | Read DB creds from config | read of `application.properties` |

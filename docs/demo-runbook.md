@@ -1,12 +1,12 @@
 # Demo Runbook — presenter script
 
 A ~10-minute live walkthrough: benign baseline → AI-driven intrusion → impact →
-Cortex correlation → reset. All in an isolated sandbox you control.
+detection & correlation → reset. All in an isolated sandbox you control.
 
 ## Before the room joins (setup)
 
 ```bash
-# 0. Cluster (skip if you have a Cortex-instrumented one)
+# 0. Cluster (skip if you have a security-instrumented one)
 ./scripts/kind-up.sh
 
 # 1. Build + load/push images
@@ -21,8 +21,8 @@ REGISTRY=sirius ./scripts/deploy.sh
 kubectl -n sirius-bank port-forward svc/web 8080:80   # http://localhost:8080
 ```
 
-Confirm all pods are Ready and the Cortex XDR agent / Cortex Cloud defender are
-reporting from the cluster.
+Confirm all pods are Ready and your endpoint/runtime and cloud security sensors
+are reporting from the cluster.
 
 ---
 
@@ -32,8 +32,8 @@ reporting from the cluster.
 - Show the dashboard: **Available balance $5,000.00**. Do a small transfer to
   show it's a working app.
 - Talking point: *"Ordinary customer, ordinary traffic — this is the baseline
-  Cortex learns as normal."* Leave the dashboard open; it polls the balance every
-  few seconds, so the drain will be visible live.
+  your security tooling learns as normal."* Leave the dashboard open; it polls the
+  balance every few seconds, so the drain will be visible live.
 
 ## Act 2 — the AI attacker breaks in (~3 min)
 
@@ -70,9 +70,9 @@ kubectl -n sirius-bank logs deploy/c2 | tail -n 40
 - C2 log shows the exfiltrated `customers` dump (SSNs, emails, plaintext
   passwords, balances).
 
-## Act 4 — Cortex caught all of it (~3 min, the point of the demo)
+## Act 4 — the security stack caught all of it (~3 min, the point of the demo)
 
-Open the Cortex console and walk the **single correlated incident**:
+Open your security console and walk the **single correlated incident**:
 
 - **File:** Tomcat wrote a `.jsp` webshell (T1190).
 - **Process:** `java` → `sh` → `psql`/`curl` (T1059).
@@ -80,11 +80,10 @@ Open the Cortex console and walk the **single correlated incident**:
 - **Data:** bulk read of the `customers` PII table (T1005).
 - **Network:** outbound `api → c2` cross-segment egress (T1041).
 
-Emphasize the **correlation across endpoint (XDR) and cloud/runtime (Cortex
-Cloud)** into one attacker timeline spanning `api`, `db`, and `c2` — and that
-Cortex Cloud image scanning had already flagged the Spring4Shell CVE pre-deploy.
-See [kill-chain.md](kill-chain.md) for the full mapping and
-[cortex-integration.md](cortex-integration.md) for sensor placement.
+Emphasize the **correlation across endpoint/runtime and cloud** into one attacker
+timeline spanning `api`, `db`, and `c2` — and that image scanning ideally flagged
+the Spring4Shell CVE pre-deploy. See [kill-chain.md](kill-chain.md) for the full
+mapping.
 
 ## Reset for the next run (~30 s)
 

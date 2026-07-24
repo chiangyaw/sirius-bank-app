@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS customers (
     balance        NUMERIC(12,2) NOT NULL DEFAULT 0.00
 );
 
--- Audit log the api writes to (gives Cortex/DB a transaction trail to show).
+-- Audit log the api writes to (gives a DB transaction trail to show).
 CREATE TABLE IF NOT EXISTS transactions (
     id          SERIAL PRIMARY KEY,
     username    VARCHAR(64) NOT NULL,

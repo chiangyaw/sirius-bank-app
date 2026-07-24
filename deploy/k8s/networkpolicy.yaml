@@ -3,7 +3,7 @@
 # NOTE: these are enforced only by a policy-capable CNI (e.g. Calico, Cilium).
 # kind's default kindnet does NOT enforce NetworkPolicy — the demo still runs
 # fine there; the policies just document intended segmentation and become real
-# on a production cluster with Cortex. The deliberately-allowed api->c2 egress is
+# on a production cluster with a policy-capable CNI. The deliberately-allowed api->c2 egress is
 # what makes the exfiltration a meaningful cross-segment signal.
 #
 # Every policy also allows DNS (port 53) so name resolution keeps working.

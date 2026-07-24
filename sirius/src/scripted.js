@@ -71,7 +71,7 @@ export async function runScripted() {
   // 3c-2. Cloud discovery — enumerate IAM with the stolen instance role.
   // Installs the AWS CLI on the compromised host (tomcat sudo foothold) and runs
   // sts/iam calls; the CLI auto-loads the instance role from IMDS. A least-priv
-  // role returns AccessDenied — still real, CloudTrail-logged recon (Cortex Cloud
+  // role returns AccessDenied — still real, CloudTrail-logged recon (cloud-security
   // signal). MITRE T1580 / T1087.004 / T1069.003.
   report("Cloud Discovery — IAM enumeration (T1580/T1087.004/T1069.003)", "Enumerating IAM roles/policies with the stolen instance role");
   const iam = await enumerateCloudIam();

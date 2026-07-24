@@ -3,8 +3,8 @@
 Drop [`attack.sh`](attack.sh) onto **any Ubuntu box** and run it to showcase the
 full Sirius Bank kill chain from an *external* host. The box becomes both the
 **attacker** and the **off-cluster C2 / exfil listener**, so the stolen data is a
-real egress **out of the cluster** to this machine — exactly what Cortex Cloud /
-K8s runtime should flag.
+real egress **out of the cluster** to this machine — exactly what a cloud /
+K8s runtime security tool should flag.
 
 > **Sandbox / demo only.** Run this solely against the lab bank you control.
 

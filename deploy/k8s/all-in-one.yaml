@@ -50,7 +50,7 @@ metadata:
   name: sirius-bank
   labels:
     app.kubernetes.io/part-of: sirius-bank
-    purpose: cortex-demo
+    purpose: vuln-bank-demo
 # ---------------------------------------------------------------------------
 # db — Postgres (customer PII + balances)
 # ---------------------------------------------------------------------------

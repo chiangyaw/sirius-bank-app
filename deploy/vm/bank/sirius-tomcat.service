@@ -3,7 +3,7 @@
 # Installed to /etc/systemd/system/sirius-tomcat.service by ../install.sh.
 # Runs Tomcat as the unprivileged 'tomcat' user so the attacker's jump to uid 0
 # (via passwordless sudo / the SUID 'backup' helper) is a real, observable
-# transition for Cortex XDR — exactly like the container's `gosu tomcat`.
+# transition for endpoint/runtime sensors — exactly like the container's `gosu tomcat`.
 [Unit]
 Description=Sirius Bank API (Tomcat 9.0.60, DEMO ONLY - intentionally vulnerable)
 After=network.target postgresql.service
