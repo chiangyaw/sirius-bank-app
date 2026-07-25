@@ -1,11 +1,11 @@
 #Requires -RunAsAdministrator
 <#
 =============================================================================
- Sirius Bank — BANK VM bootstrap for WINDOWS SERVER (non-containerized).
+ Sirius Bank - BANK VM bootstrap for WINDOWS SERVER (non-containerized).
 =============================================================================
  Stands up the whole bank (web + api + db) natively on ONE Windows Server
  2019/2022 box, no Docker/Kubernetes. Windows analog of deploy/vm/bank/install.sh
- — reproduces the exact deliberately-vulnerable stack so an endpoint/XDR agent
+ - reproduces the exact deliberately-vulnerable stack so an endpoint/XDR agent
  (e.g. Cortex XDR) can detect the SAME kill chain on Windows:
 
    * PostgreSQL 15          customer PII + balances (crown jewels)
@@ -18,7 +18,7 @@
  Run from the REPO ROOT on the bank box, in an elevated PowerShell:
    powershell -ExecutionPolicy Bypass -File deploy\vm-windows\bank\install.ps1
 
- Idempotent: safe to re-run. DEMO ONLY — intentionally vulnerable, fake data,
+ Idempotent: safe to re-run. DEMO ONLY - intentionally vulnerable, fake data,
  weak creds by design. Never expose to the internet.
 =============================================================================
 #>
@@ -40,7 +40,7 @@ param(
   [string]$DbPassword      = $(if ($env:DB_PASSWORD)      { $env:DB_PASSWORD }      else { "SuperSecretDbPass!2024" }),
   [string]$PgSuperPass     = $(if ($env:PG_SUPERPASS)     { $env:PG_SUPERPASS }     else { "Postgr3sAdmin!2024" }),
   # Password for the low-priv Windows service account that runs Tomcat. Weak by
-  # design (demo); the point is that compromising this account is NOT the win —
+  # design (demo); the point is that compromising this account is NOT the win -
   # escalating from it to SYSTEM via the SiriusBackup foothold is.
   [string]$SvcTomcatPass   = $(if ($env:SVC_TOMCAT_PASS)  { $env:SVC_TOMCAT_PASS }  else { "TomcatSvc!2024" })
 )
@@ -100,7 +100,7 @@ function Grant-LogonAsService ($Account) {
     $content = $content -replace "\[Privilege Rights\]", "[Privilege Rights]`r`nSeServiceLogonRight = *$sid"
   } else { return }  # already granted
   # secedit .inf files are UTF-16; Set-Content defaults to ANSI on PS 5.1, which
-  # secedit would reject — write Unicode explicitly.
+  # secedit would reject - write Unicode explicitly.
   $content | Set-Content $inf -Encoding Unicode
   secedit /configure /db $db /cfg $inf /areas USER_RIGHTS | Out-Null
   Say "  granted 'Log on as a service' to $Account"
@@ -110,7 +110,7 @@ Say "repo root: $RepoRoot"
 
 # =============================================================================
 # 1. JDK 11 + Maven (self-contained: direct zips, no package manager). JAVA_HOME
-#    must be the JDK (not a JRE) — Tomcat compiles the dropped JSP webshell, which
+#    must be the JDK (not a JRE) - Tomcat compiles the dropped JSP webshell, which
 #    needs javac. Build ROOT.war (pulls Spring 5.3.17 -> Spring4Shell-vulnerable).
 # =============================================================================
 if (-not (Test-Path (Join-Path $JdkHome "bin\javac.exe"))) {
@@ -137,7 +137,7 @@ if (-not (Test-Path (Join-Path $MavenHome "bin\mvn.cmd"))) {
 } else { Say "Maven already present at $MavenHome" }
 $env:Path = "$MavenHome\bin;$env:Path"
 
-Say "building ROOT.war (mvn clean package) — this pulls Spring 5.3.17"
+Say "building ROOT.war (mvn clean package) - this pulls Spring 5.3.17"
 Push-Location (Join-Path $RepoRoot "services\api")
 & "$MavenHome\bin\mvn.cmd" -q -B clean package
 Pop-Location
@@ -167,18 +167,18 @@ Add-MachinePath $PgBin
 Say "provisioning database '$DbName' and role '$DbUser'"
 $env:PGPASSWORD = $PgSuperPass
 $psql = Join-Path $PgBin "psql.exe"
-# role + database (idempotent)
-& $psql -U postgres -h 127.0.0.1 -v ON_ERROR_STOP=1 -c @"
-DO `$do`$ BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$DbUser') THEN
-    CREATE ROLE $DbUser LOGIN PASSWORD '$DbPassword';
-  ELSE
-    ALTER ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';
-  END IF;
-END `$do`$;
-"@
+# Role (idempotent). Done with a PS-side existence check + single-line psql calls
+# rather than a plpgsql DO block in a here-string - Windows PowerShell 5.1 is
+# fussy about multi-line here-strings (esp. with LF line endings).
+$roleExists = (& $psql -U postgres -h 127.0.0.1 -tAX -c "SELECT 1 FROM pg_roles WHERE rolname='$DbUser'")
+if ("$roleExists".Trim() -eq "1") {
+  & $psql -U postgres -h 127.0.0.1 -v ON_ERROR_STOP=1 -c "ALTER ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword'"
+} else {
+  & $psql -U postgres -h 127.0.0.1 -v ON_ERROR_STOP=1 -c "CREATE ROLE $DbUser LOGIN PASSWORD '$DbPassword'"
+}
+# Database (idempotent).
 $exists = (& $psql -U postgres -h 127.0.0.1 -tAX -c "SELECT 1 FROM pg_database WHERE datname='$DbName'")
-if (-not $exists) { & $psql -U postgres -h 127.0.0.1 -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser" }
+if ("$exists".Trim() -ne "1") { & $psql -U postgres -h 127.0.0.1 -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser" }
 
 # Seed guard: only load if the customers table isn't there yet (avoid dupes).
 $hasTable = (& $psql -U postgres -h 127.0.0.1 -tAX -d $DbName -c "SELECT to_regclass('public.customers')")
@@ -186,13 +186,13 @@ if ($hasTable -notmatch "customers") {
   Say "loading seed data (services/db/init/01-seed.sql)"
   $env:PGPASSWORD = $DbPassword
   & $psql -h 127.0.0.1 -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -f (Join-Path $RepoRoot "services\db\init\01-seed.sql")
-} else { Say "customers table already present — skipping seed load" }
+} else { Say "customers table already present - skipping seed load" }
 $env:PGPASSWORD = ""
 
 # =============================================================================
 # 3. Low-privilege service account for Tomcat. The webshell RCE lands as THIS
 #    user, so its jump to SYSTEM (via the SiriusBackup foothold) is a real,
-#    observable transition for the endpoint sensor — the Windows analog of the
+#    observable transition for the endpoint sensor - the Windows analog of the
 #    Linux 'tomcat' user + `gosu tomcat`.
 # =============================================================================
 if (-not (Get-LocalUser -Name $SvcTomcat -ErrorAction SilentlyContinue)) {
@@ -221,11 +221,18 @@ $webapps = Join-Path $CatalinaHome "webapps"
 Get-ChildItem $webapps -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 Copy-Item $WarPath (Join-Path $webapps "ROOT.war") -Force
 
-# Grant svc_tomcat Modify on the whole tree — the AccessLogValve (Spring4Shell's
+# Grant svc_tomcat Modify on the whole tree - the AccessLogValve (Spring4Shell's
 # write primitive) must be able to create shell.jsp under webapps\ROOT, and the
 # service account owns the Tomcat work/temp/logs dirs.
 Say "granting $SvcTomcat write access to $CatalinaHome"
 icacls $CatalinaHome /grant "${SvcTomcat}:(OI)(CI)M" /T /Q | Out-Null
+
+# The JDK was extracted to a temp dir then Move-Item'd to C:\jdk, and a move
+# PRESERVES the source ACL (it does NOT re-inherit C:\'s "Users: read & execute").
+# So the svc_tomcat service account can't read jvm.dll and the Tomcat service
+# fails to start ("Failed to load JVM DLL ... Access is denied"). Grant it R/X.
+Say "granting $SvcTomcat read/execute on the JDK ($JdkHome)"
+icacls $JdkHome /grant "${SvcTomcat}:(OI)(CI)RX" /T /Q | Out-Null
 
 # Install + configure the Windows service (prunsrv / tomcat9.exe). In service
 # mode prunsrv IGNORES setenv.bat/catalina.bat, so the DB-target JVM overrides
@@ -240,7 +247,7 @@ if (-not (Get-Service -Name "Tomcat9" -ErrorAction SilentlyContinue)) {
     "--JavaHome=$JdkHome" "--Startup=auto" `
     "--ServiceUser=.\$SvcTomcat" "--ServicePassword=$SvcTomcatPass" | Out-Null
   # Append the DB-target overrides (WAR's application.properties resolves ${db.*}
-  # from JVM system properties first — same trick as the Linux setenv.sh).
+  # from JVM system properties first - same trick as the Linux setenv.sh).
   & $tomcat9 "//US//Tomcat9" `
     "++JvmOptions=-Ddb.url=jdbc:postgresql://127.0.0.1:5432/$DbName" | Out-Null
   & $tomcat9 "//US//Tomcat9" "++JvmOptions=-Ddb.username=$DbUser" | Out-Null
@@ -248,12 +255,12 @@ if (-not (Get-Service -Name "Tomcat9" -ErrorAction SilentlyContinue)) {
 } else { Say "Tomcat9 service already present" }
 
 Say "starting Tomcat9 (unpacks ROOT.war -> webapps\ROOT\)"
-# Start if stopped, restart if already running (safe under ErrorAction=Stop —
+# Start if stopped, restart if already running (safe under ErrorAction=Stop -
 # Restart-Service on a stopped service would error trying to stop it first).
 if ((Get-Service Tomcat9).Status -eq "Running") { Restart-Service Tomcat9 } else { Start-Service Tomcat9 }
 
 # =============================================================================
-# 5. Privilege-escalation foothold — the misconfigured 'SiriusBackup' service.
+# 5. Privilege-escalation foothold - the misconfigured 'SiriusBackup' service.
 #    Analog of the Linux SUID/sudo footholds: a LocalSystem service whose DACL is
 #    deliberately weakened so the low-priv svc_tomcat can reconfigure its binPath
 #    (SERVICE_CHANGE_CONFIG) and start it (SERVICE_START) -> code runs as SYSTEM.
@@ -266,7 +273,7 @@ if (-not (Get-Service -Name "SiriusBackup" -ErrorAction SilentlyContinue)) {
 }
 $svcSid = (Get-LocalUser -Name $SvcTomcat).SID.Value
 # D: owner ACEs for SYSTEM/Admins/Users/Service, PLUS our weak ACE granting
-# svc_tomcat CC DC LC SW RP WP DT LO CR RC — DC=change-config, RP=start.
+# svc_tomcat CC DC LC SW RP WP DT LO CR RC - DC=change-config, RP=start.
 $sddl = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)" +
         "(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)" +
         "(A;;CCDCLCSWRPWPDTLOCRRC;;;$svcSid)" +
@@ -275,7 +282,7 @@ $sddl = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)" +
 Say "  SiriusBackup DACL weakened for $SvcTomcat (SID $svcSid)"
 
 # =============================================================================
-# 6. nginx (Windows) — static UI + reverse proxy, run as a service via nssm.
+# 6. nginx (Windows) - static UI + reverse proxy, run as a service via nssm.
 # =============================================================================
 if (-not (Test-Path (Join-Path $NginxHome "nginx.exe"))) {
   Say "installing nginx $NginxVersion -> $NginxHome"
@@ -293,9 +300,18 @@ New-Item -ItemType Directory -Force -Path (Join-Path $NginxHome "logs") | Out-Nu
 New-Item -ItemType Directory -Force -Path (Join-Path $NginxHome "temp") | Out-Null
 Copy-Item (Join-Path $RepoRoot "services\web\src\*") $uiRoot -Recurse -Force
 Copy-Item (Join-Path $ScriptDir "nginx-sirius.conf") (Join-Path $NginxHome "conf\nginx.conf") -Force
+# nginx -t writes its (success) "syntax is ok" banner to STDERR and exits 0.
+# Under $ErrorActionPreference='Stop', piping that stderr (2>&1) turns the first
+# line into a TERMINATING error even though the test passed — so relax EAP here
+# and gate on the real exit code instead.
+$eapPrev = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 & (Join-Path $NginxHome "nginx.exe") -t -p $NginxHome 2>&1 | ForEach-Object { Say "  nginx: $_" }
+$ngRc = $LASTEXITCODE
+$ErrorActionPreference = $eapPrev
+if ($ngRc -ne 0) { throw "nginx config test failed (exit $ngRc)" }
 
-# nssm: a single portable binary — the reliable way to run nginx as a service.
+# nssm: a single portable binary - the reliable way to run nginx as a service.
 $nssmExe = Join-Path $NginxHome "nssm.exe"
 if (-not (Test-Path $nssmExe)) {
   Say "installing nssm $NssmVersion service wrapper"
@@ -333,8 +349,8 @@ Write-Host "  Bank UI:   http://$ip/       login  susan / Password123!  -> `$5,0
 Write-Host "  API check: curl http://127.0.0.1/api/health"
 Write-Host "  Services:  Get-Service Tomcat9, nginx, postgresql-x64-$PgVersion, SiriusBackup"
 Write-Host ""
-Write-Host "Next — from the LINUX ATTACKER VM (deploy/vm/attacker), point it at this box"
+Write-Host "Next - from the LINUX ATTACKER VM (deploy/vm/attacker), point it at this box"
 Write-Host "with TARGET_OS=windows so the attacker drives the Windows kill chain:"
 Write-Host "  sudo TARGET_OS=windows deploy/vm/attacker/run.sh --target http://$ip --scripted"
 Write-Host ""
-Warn "this box must reach the attacker VM on tcp/9000 (PII exfil). DEMO ONLY — never expose to the internet."
+Warn "this box must reach the attacker VM on tcp/9000 (PII exfil). DEMO ONLY - never expose to the internet."
