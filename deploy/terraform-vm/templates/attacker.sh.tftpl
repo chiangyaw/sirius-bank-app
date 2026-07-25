@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Attacker/C2 box bootstrap (cloud-init runs this as root). Clone the lab and run
+# the native attacker installer; the C2 listener comes up on :9000. The attack
+# itself is fired on demand over SSM (see the terraform outputs).
+set -euxo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y git ca-certificates
+rm -rf /opt/sirius-src
+git clone --branch ${repo_branch} --depth 1 ${repo_url} /opt/sirius-src
+cd /opt/sirius-src
+bash deploy/vm/attacker/install.sh
+touch /opt/sirius-src/.bootstrap-done

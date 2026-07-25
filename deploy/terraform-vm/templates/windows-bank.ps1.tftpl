@@ -1,0 +1,39 @@
+<powershell>
+# Windows bank box bootstrap. EC2Launch runs this as SYSTEM (elevated) on first
+# boot. No git needed: download the branch zip from GitHub, extract, and run the
+# native Windows installer. All output is logged to C:\sirius-install.log.
+#
+# terraform templatefile note: repo_url / repo_branch are template substitutions.
+# PowerShell "$" needs NO escaping here because this script uses no brace-variable
+# syntax (a lone "$" is not template interpolation; only a dollar+brace would be).
+$ErrorActionPreference = "Stop"
+Start-Transcript -Path C:\sirius-install.log -Append
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+  $zip  = "$env:TEMP\sirius.zip"
+  $xdir = "C:\sirius-extract"
+  $root = "C:\sirius-src"
+  # https://github.com/<owner>/<repo>/archive/refs/heads/<branch>.zip
+  $zipUrl = "${repo_url}".Replace(".git", "") + "/archive/refs/heads/${repo_branch}.zip"
+  Write-Host "downloading $zipUrl"
+  Invoke-WebRequest -Uri $zipUrl -OutFile $zip -UseBasicParsing
+
+  if (Test-Path $xdir) { Remove-Item -Recurse -Force $xdir }
+  Expand-Archive -Path $zip -DestinationPath $xdir -Force
+  $inner = (Get-ChildItem $xdir -Directory | Select-Object -First 1).FullName
+  if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+  Move-Item $inner $root
+
+  Write-Host "running install.ps1"
+  & powershell -ExecutionPolicy Bypass -File "$root\deploy\vm-windows\bank\install.ps1"
+  New-Item -ItemType File -Path C:\sirius-bootstrap-done -Force | Out-Null
+  Write-Host "bootstrap complete"
+} catch {
+  Write-Host "bootstrap FAILED: $_"
+  throw
+} finally {
+  Stop-Transcript
+}
+</powershell>
+<persist>false</persist>
