@@ -5,8 +5,10 @@
 # Turns this box into BOTH the attacker and the off-cluster C2/exfil listener,
 # then fires the full Sirius kill chain at the vulnerable bank:
 #
-#   recon -> Spring4Shell (CVE-2022-22965) -> JSP webshell RCE -> DB creds ->
-#   drain the victim -> privesc to root -> dump customer PII -> exfil to C2.
+#   recon -> Spring4Shell (CVE-2022-22965) -> webshell RCE -> discovery ->
+#   app DB creds -> USER flag -> drain the VIP -> privesc (root/SYSTEM) ->
+#   ROOT flag + DBA creds -> lateral move to the DB host -> DB flag -> exfil.
+# Works against every build: Kubernetes, Docker, Swarm, Linux VM, Windows.
 #
 # The exfil lands HERE (this box), so the api pod's outbound connection is a
 # real egress OUT of the cluster to an external host.
@@ -32,6 +34,7 @@ IMAGE="${IMAGE:-docker.io/chiangyaw/sirius:latest}"
 C2_PORT="${C2_PORT:-9000}"
 C2_HOST="${C2_HOST:-}"            # auto-detected below if empty
 C2_NAME="${C2_NAME:-sirius-c2}"
+C2_ENV="${C2_ENV:-}"              # scenario c2.env (flag hashes) for scoring
 SIRIUS_MODEL="${SIRIUS_MODEL:-claude-opus-4-8}"
 ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
 SCRIPTED=0
@@ -54,6 +57,7 @@ Options / env:
                      [default: auto-detected default-route source IP]
   --c2-port N        C2 listen port (env C2_PORT)               [default: 9000]
   --image REF        sirius image (env IMAGE)   [default: docker.io/chiangyaw/sirius:latest]
+  --c2-env FILE      scenario c2.env (flag hashes) so the C2 scores flags
   --scripted         force the deterministic attacker (no LLM)
   --stop             stop/remove the local C2 container and exit
   -h, --help         this help
@@ -72,6 +76,7 @@ while [[ $# -gt 0 ]]; do
     --c2-host)     C2_HOST="$2"; shift 2 ;;
     --c2-port)     C2_PORT="$2"; shift 2 ;;
     --image)       IMAGE="$2"; shift 2 ;;
+    --c2-env)      C2_ENV="$2"; shift 2 ;;
     --scripted)    SCRIPTED=1; shift ;;
     --stop)        STOP=1; shift ;;
     -h|--help)     usage 0 ;;
@@ -147,7 +152,14 @@ if $DOCKER ps --format '{{.Names}}' | grep -qx "$C2_NAME"; then
 else
   $DOCKER rm -f "$C2_NAME" >/dev/null 2>&1 || true
   say "starting C2 listener on :${C2_PORT}..."
-  $DOCKER run -d --name "$C2_NAME" --restart=unless-stopped \
+  C2_ARGS=()
+  if [[ -n "$C2_ENV" ]]; then
+    [[ -f "$C2_ENV" ]] || die "--c2-env file not found: $C2_ENV"
+    C2_ARGS+=(--env-file "$C2_ENV")
+  else
+    warn "no --c2-env given: the C2 will receive loot but cannot score flags"
+  fi
+  $DOCKER run -d --name "$C2_NAME" --restart=unless-stopped "${C2_ARGS[@]}" \
     -p "${C2_PORT}:9000" "$IMAGE" c2 >/dev/null
   sleep 2
 fi
@@ -196,6 +208,7 @@ say "C2 listener log (exfil received on this box):"
 echo "----------------------------------------------------------------------"
 $DOCKER logs --tail 40 "$C2_NAME" 2>&1 || true
 echo "----------------------------------------------------------------------"
+hcurl -s --max-time 5 "http://127.0.0.1:${C2_PORT}/score" 2>/dev/null || true
 echo
 if [[ $rc -eq 0 ]]; then
   say "engagement complete. Stop the C2 with: $0 --stop"

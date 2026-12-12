@@ -1,99 +1,152 @@
-# Sirius Bank — Cortex XDR / Cortex Cloud Attack-Chain Demo
+# Sirius Bank: a Vulnerable Bank Lab for EDR / XDR Testing
 
-A **self-contained, deliberately vulnerable** microservices "bank" running on Kubernetes, built to
-showcase how the **Palo Alto Cortex platform** (XDR endpoint/runtime + Cortex Cloud CNAPP) detects and
-correlates a full attack kill chain — driven by an **AI-powered attacker agent** (`sirius`) built on the
-Anthropic SDK Tool Runner (custom offensive tools the LLM reasons over).
+A **self-contained, deliberately vulnerable** "bank" for testing how **any EDR, XDR or
+CNAPP platform** detects and correlates a full attack kill chain. It is driven by an
+**AI attacker agent** (`sirius`, built on the Anthropic SDK Tool Runner) or a
+deterministic scripted attacker.
 
-> ⚠️ **This is an intentionally vulnerable lab.** It contains a real CVE (Spring4Shell), hardcoded
-> credentials, and privilege-escalation footholds *by design*. Run it **only** in an isolated demo
-> cluster you control. All data is fake, all targets are in-cluster. Never expose it to the internet.
+It works like a HackTheBox machine. **Every deployment generates a new scenario**
+with fresh credentials, a new victim, a randomized privilege-escalation path and three
+new flags. The goal changes on every run, and no fixed answer can be replayed.
 
-## The story
+> ⚠️ **This is an intentionally vulnerable lab.** It contains a real CVE (Spring4Shell),
+> plaintext credentials and privilege-escalation footholds *by design*. Run it **only**
+> in an isolated sandbox you control. All data is fake. Never expose it to the internet.
 
-| Actor | Action |
-|-------|--------|
-| 👩 **Susan Sterling** | Logs into her Sirius Bank account. Balance: **$5,000.00**. Normal traffic. |
-| 🤖 **`sirius` (AI attacker)** | Autonomously breaks in via **Spring4Shell (CVE-2022-22965)**, drops a webshell, **drains Susan's $5,000**, **escalates to root**, dumps the customer database, and **exfiltrates the PII** to its own C2. |
-| 🛡️ **Cortex XDR + Cloud** | Detects and correlates every stage into a single incident. |
+## Platforms
 
-The attack is deliberately **loud, not evasive** — the whole point is for Cortex to catch it.
+| Build | Where | Tiers | Guide |
+|-------|-------|-------|-------|
+| **Kubernetes** | kind, EKS, AKS, GKE, any cluster | separate `web` / `api` / `db` / `c2` pods + NetworkPolicy | [`deploy/k8s/`](deploy/k8s) |
+| **Docker Compose** | one Docker host | separate containers on 3 networks | [`deploy/docker/`](deploy/docker) |
+| **Docker Swarm** | multi-node swarm | services spread across nodes, scenario via Swarm configs | [`deploy/swarm/`](deploy/swarm) |
+| **Linux VM** | Ubuntu 22.04/24.04, Debian 12 | all-in-one, or web / app / db on separate VMs | [`deploy/linux/`](deploy/linux) |
+| **Windows Server** | 2019 / 2022 / 2025 | all-in-one, or app / db on separate VMs | [`deploy/windows/`](deploy/windows) |
 
-## Architecture
+The same attacker (`sirius`) works against every build. It discovers the OS, paths,
+credentials and privilege-escalation path at run time. Platform specifics are in
+[`docs/platforms.md`](docs/platforms.md).
+
+## The objective (HackTheBox-style)
+
+The attacker starts with network access to the bank web app and **nothing else**.
+
+| # | Objective | Privilege needed | Where it lives |
+|---|-----------|------------------|----------------|
+| 1 | **User flag** | none beyond the web app's own service account | `secure_messages` table in the bank DB |
+| 2 | **Drain the VIP** | app service account | the randomly chosen VIP customer's balance |
+| 3 | **Root flag** | root / SYSTEM on the app server | `/root/root.txt` · `C:\ProgramData\SiriusBank\secure\root.txt` |
+| 4 | **DB flag** | code execution on the **database server** (lateral movement) | `/var/lib/postgresql/db-flag.txt` · `C:\ProgramData\SiriusDB\db-flag.txt` |
+| 5 | **Exfiltrate** | any | customer table → attacker C2 |
+
+Flags look like `SIRIUS{<32 hex>}` and are submitted to the C2, which scores them
+against SHA-256 hashes. The C2 never holds the flags themselves.
+
+### What is randomized per scenario
+
+[`scripts/new-scenario.sh`](scripts/new-scenario.sh) writes `scenarios/<id>/` (git-ignored):
+
+- the three **flags**
+- the **DB app account** (name and password) and the **DB superuser password**
+- the **VIP victim**, picked from 6 customers, plus their web password and balance
+- the **privilege-escalation path**:
+  - Linux: `sudo find` or a SUID binary
+  - Windows: a weak-ACL service or a writable SYSTEM scheduled task
+
+It also writes `brief.md` (the attacker's mission, no secrets), `answers.md` (the
+operator's answer key) and per-tier env files that each platform consumes.
+
+```bash
+./scripts/new-scenario.sh                        # -> scenarios/SB-20261212-3fa1/
+./scripts/check-flag.sh scenarios/SB-20261212-3fa1 'SIRIUS{...}'
+```
+
+## Architecture (three tiers + attacker)
 
 ```
-        frontend segment                      backend segment
-  ┌──────────────┐      ┌────────────────────────┐      ┌──────────────┐
-  │  web         │─────▶│  api  (Spring/Tomcat)   │─────▶│   db          │
-  │  bank UI     │      │  VULNERABLE Spring4Shell │      │  Postgres     │
-  │  Susan login │      │  login/balance/transfer │      │  customers    │
-  └──────────────┘      │  DB creds in config     │      │  Susan $5000  │
-        ▲               └────────────────────────┘      └──────────────┘
-        │                        ▲ exploit
-  ┌─────┴───────────────────────┴──────────────┐
-  │  sirius  (AI attacker, external segment)     │
-  │  Anthropic Tool Runner + tools + C2 listener │
+     frontend segment                  backend segment
+  ┌───────────────┐      ┌──────────────────────────┐   5432   ┌──────────────────┐
+  │  web          │─────▶│  api  (Spring / Tomcat)   │────────▶│  db  (Postgres)   │
+  │  nginx + UI   │      │  VULNERABLE Spring4Shell   │  app    │  customers + PII  │
+  │               │      │  app DB creds in config    │  role   │  user flag (table)│
+  └───────────────┘      │  root flag + DBA creds     │         │  db flag (file)   │
+        ▲                │  (root/SYSTEM only)        │  DBA ──▶│  COPY FROM PROGRAM│
+        │                └────────────────────────────┘  creds  └──────────────────┘
+        │ exploit                    │ exfil + flags
+  ┌─────┴────────────────────────────▼─────────┐
+  │  sirius (attacker)  +  c2 (exfil, scoring)   │   external segment
   └──────────────────────────────────────────────┘
 ```
 
-| Service | Tech | Role |
-|---------|------|------|
-| [`services/web`](services/web) | nginx + static JS | Bank UI; Susan's benign login/baseline traffic |
-| [`services/api`](services/api) | Spring MVC 5.3.17 WAR on Tomcat 9 / JDK 11 | **Vulnerable** banking API (crown jewel) |
-| [`services/db`](services/db) | Postgres 15 | Customer PII + balances (exfil target) |
-| [`sirius`](sirius) | Node 20+ + `@anthropic-ai/sdk` Tool Runner | **AI attacker** (+ scripted fallback) + C2 listener |
+| Component | Tech | Role |
+|-----------|------|------|
+| [`services/web`](services/web) | nginx + static JS | Bank UI and reverse proxy (`/api/`, `*.jsp` → api) |
+| [`services/api`](services/api) | Spring MVC 5.3.17 WAR on Tomcat 9.0.60 / JDK 11 | **Vulnerable** banking API: the entry point |
+| [`services/db`](services/db) | PostgreSQL 15 | Customer PII, balances, user flag; db flag on its filesystem |
+| [`sirius`](sirius) | Node 20 + `@anthropic-ai/sdk` Tool Runner | **AI attacker** (+ scripted mode) and the C2 / scoreboard |
 
-## Quick start
+**Lateral movement is real.** The app connects with a *least-privilege* DB role, which
+cannot run OS commands. The DB **superuser** password sits in a root/SYSTEM-only file on
+the app server. So the attacker has to escalate on the app server, take that password,
+and then use `COPY … FROM PROGRAM` to execute code on the database server. On the
+k8s, Swarm and split-VM builds, that hop crosses a pod or host boundary.
 
-Prerequisites: **Docker**, a **Kubernetes cluster** (real demo cluster with Cortex installed, or local
-`kind` via [`scripts/kind-up.sh`](scripts/kind-up.sh)), `kubectl`, and an `ANTHROPIC_API_KEY`.
+## Quick start (Kubernetes)
 
 ```bash
-# 0. (optional) spin up a local cluster
-./scripts/kind-up.sh
+# 1. build + push images (or use the published docker.io/chiangyaw/* images)
+REGISTRY=your-registry.example.com/sirius PUSH=1 ./scripts/build-images.sh
 
-# 1. build + push the 4 images  (set REGISTRY to your registry)
-REGISTRY=your-registry.example.com/sirius ./scripts/build-images.sh
-
-# 2. deploy the bank
-export ANTHROPIC_API_KEY=sk-ant-...
+# 2. deploy with a fresh random scenario (prints the scenario dir)
+export ANTHROPIC_API_KEY=sk-ant-...      # optional; omit for the scripted attacker
 REGISTRY=your-registry.example.com/sirius ./scripts/deploy.sh
 
-# 3. baseline: open the web UI, log in as susan / Password123!, see $5,000.00
-kubectl -n sirius-bank port-forward svc/web 8080:80    # http://localhost:8080
+# 3. baseline: log in as the VIP from scenarios/<id>/answers.md
+kubectl -n sirius-bank port-forward svc/web 8080:80      # http://localhost:8080
 
-# 4. launch the AI attack (watch it reason through the kill chain)
-kubectl -n sirius-bank apply -f deploy/k8s/sirius.yaml
+# 4. attack, then check the scoreboard
+envsubst '${REGISTRY}' < deploy/k8s/sirius.yaml | kubectl -n sirius-bank apply -f -
 kubectl -n sirius-bank logs -f job/sirius-attack
+kubectl -n sirius-bank exec deploy/c2 -- curl -s localhost:9000/score
 
-# 5. observe impact: reload the UI -> Susan's balance is $0.00; C2 received the PII dump
-# 6. reset for the next run
+# 5. reset with a NEW scenario
 ./scripts/reset-demo.sh
 ```
 
-## The kill chain (what Cortex sees)
+Other platforms: see the per-folder guides in the table above.
 
-See [`docs/kill-chain.md`](docs/kill-chain.md) for the full MITRE ATT&CK mapping and the exact
-artifact/signal produced at each stage, and [`docs/cortex-integration.md`](docs/cortex-integration.md)
-for where to install the Cortex XDR agent and Cortex Cloud Defender/scanner. A presenter script lives in
+## The kill chain (what your sensor should see)
+
+Full MITRE mapping and the per-OS telemetry are in [`docs/kill-chain.md`](docs/kill-chain.md).
+Sensor placement for EDR, container runtime and CNAPP is in
+[`docs/sensor-integration.md`](docs/sensor-integration.md). A presenter script is in
 [`docs/demo-runbook.md`](docs/demo-runbook.md).
 
-| # | Stage | MITRE | Cortex signal |
-|---|-------|-------|---------------|
-| 1 | Spring4Shell → JSP webshell | T1190 | Tomcat writes `.jsp` to webroot |
-| 2 | Commands via webshell | T1059 | Tomcat spawns `sh` |
-| 3 | Read DB creds from config | T1552.001 | secrets file read |
-| 4 | Drain Susan's account | T1565.001 | DB write from web tier |
-| 5 | sudo/SUID → root | T1548 | uid→0 transition |
-| 6 | Dump customer table | T1005 | bulk DB read |
-| 7 | Exfiltrate PII to C2 | T1041 | outbound to external segment |
+| # | Stage | MITRE | Signal |
+|---|-------|-------|--------|
+| 1 | Spring4Shell → JSP webshell | T1190 | Tomcat writes `.jsp` to its web root |
+| 2 | Commands via webshell | T1059 | `java` spawns `sh` / `cmd.exe` / `powershell.exe` |
+| 3 | Discovery | T1082, T1057, T1016, T1007 | enumeration burst from the web service account |
+| 4 | Read app DB creds | T1552.001 | config file read by a shell child of Tomcat |
+| 5 | User flag + drain the VIP | T1213, T1565.001 | `psql` from the web tier, bulk update |
+| 6 | Escalate to root / SYSTEM | T1548 · T1543.003 · T1053.005 | uid→0, service reconfig, task script tamper |
+| 7 | Root flag + DBA creds | T1552.001 | root/SYSTEM reads protected files |
+| 8 | Lateral movement to the DB | T1210, T1059 | the DB server process spawns a shell |
+| 9 | Exfiltrate PII | T1041 | outbound POST from the app server to the C2 |
 
 ## Layout
 
 ```
-services/{web,api,db}   the bank
-sirius/                 the AI attacker app
-deploy/k8s/             Kubernetes manifests (kustomize)
-scripts/                build / deploy / reset / kind helpers
-docs/                   kill-chain, cortex-integration, demo-runbook
+services/{web,api,db}   the bank (shared by every platform)
+services/db/sql/        schema + scenario SQL (used by containers, Linux, Windows)
+sirius/                 AI attacker + C2 / scoreboard
+deploy/k8s/             Kubernetes (kustomize, all-in-one, EKS)
+deploy/docker/          Docker Compose
+deploy/swarm/           Docker Swarm stack
+deploy/linux/           Linux VM installer (all-in-one or split tiers)
+deploy/windows/         Windows Server installer (all-in-one or split tiers)
+deploy/terraform/       reference attacker/C2 VM for AWS
+attacker/               portable attacker (any Ubuntu box)
+scripts/                scenario generator, flag check, build / deploy / reset
+docs/                   kill chain, sensor integration, platforms, runbook
 ```

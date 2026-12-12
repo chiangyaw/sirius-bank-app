@@ -18,3 +18,6 @@ services/api/target/
 *.tfstate.*
 *.tfvars
 crash.log
+
+# Generated scenarios: these hold the answers (flags, credentials)
+scenarios/

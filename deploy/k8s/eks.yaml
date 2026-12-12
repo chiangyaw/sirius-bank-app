@@ -18,6 +18,8 @@
 # -----------------------------------------------------------------------------
 # Deploy
 # -----------------------------------------------------------------------------
+#   SC=$(./scripts/new-scenario.sh --print-dir)    # new random goal + creds + flags
+#   ./scripts/k8s-scenario.sh "$SC"               # load it as Secrets
 #   kubectl apply -f deploy/k8s/eks.yaml
 #   kubectl -n sirius-bank rollout status deploy/api --timeout=180s
 #
@@ -25,7 +27,7 @@
 #   kubectl -n sirius-bank get svc web \
 #     -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'; echo
 #
-#   # open http://<that-hostname>/  -> login susan / Password123!  -> $5,000.00
+#   # open http://<that-hostname>/  -> login with the victim creds in $SC/answers.md
 #
 # -----------------------------------------------------------------------------
 # Launch the attack against the PUBLIC FQDN
@@ -50,7 +52,7 @@ metadata:
   name: sirius-bank
   labels:
     app.kubernetes.io/part-of: sirius-bank
-    purpose: cortex-demo
+    purpose: edr-lab
 # ---------------------------------------------------------------------------
 # db — Postgres (customer PII + balances). Internal only.
 # ---------------------------------------------------------------------------
@@ -75,15 +77,14 @@ spec:
           imagePullPolicy: Always
           ports:
             - containerPort: 5432
+          envFrom:
+            - secretRef: { name: sirius-db }   # scripts/k8s-scenario.sh
           env:
-            - { name: POSTGRES_USER, value: bankapp }
-            - { name: POSTGRES_PASSWORD, value: "SuperSecretDbPass!2024" }
-            - { name: POSTGRES_DB, value: siriusbank }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           volumeMounts:
             - { name: pgdata, mountPath: /var/lib/postgresql/data }
           readinessProbe:
-            exec: { command: ["pg_isready", "-U", "bankapp", "-d", "siriusbank"] }
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "siriusbank"] }
             initialDelaySeconds: 5
             periodSeconds: 5
       volumes:
@@ -125,10 +126,11 @@ spec:
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
+          envFrom:
+            - secretRef: { name: sirius-api }  # scripts/k8s-scenario.sh
           env:
-            - { name: DB_URL, value: "jdbc:postgresql://db:5432/siriusbank" }
-            - { name: DB_USERNAME, value: bankapp }
-            - { name: DB_PASSWORD, value: "SuperSecretDbPass!2024" }
+            - { name: DB_HOST, value: db }
+            - { name: DB_PORT, value: "5432" }
           readinessProbe:
             httpGet: { path: /api/health, port: 8080 }
             initialDelaySeconds: 20
@@ -223,6 +225,8 @@ spec:
           image: docker.io/chiangyaw/sirius:latest
           imagePullPolicy: Always
           args: ["c2"]
+          envFrom:
+            - secretRef: { name: sirius-c2, optional: true }
           ports:
             - containerPort: 9000
           readinessProbe:

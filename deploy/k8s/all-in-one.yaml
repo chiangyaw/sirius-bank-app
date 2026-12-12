@@ -5,10 +5,12 @@
 # kustomize manifests (which use ${REGISTRY} and need deploy.sh + envsubst),
 # every image here is pinned to docker.io/chiangyaw/* so you can just:
 #
+#   SC=$(./scripts/new-scenario.sh --print-dir)    # new random goal + creds + flags
+#   ./scripts/k8s-scenario.sh "$SC"               # load it as Secrets
 #   kubectl apply -f deploy/k8s/all-in-one.yaml
 #   kubectl -n sirius-bank rollout status deploy/api --timeout=180s
 #   kubectl -n sirius-bank port-forward svc/web 8080:80   # http://localhost:8080
-#         login: susan / Password123!  -> balance $5,000.00
+#         login: victim creds from $SC/answers.md
 #
 # This does NOT launch the attack. To fire the kill chain, apply the attacker
 # Job separately (see deploy/k8s/attack.yaml).
@@ -16,22 +18,22 @@
 # -----------------------------------------------------------------------------
 # What each microservice does
 # -----------------------------------------------------------------------------
-#   web    (chiangyaw/web)    nginx serving the static bank UI. Susan's benign
+#   web    (chiangyaw/web)    nginx serving the static bank UI. the VIP customer's benign
 #                             login/balance traffic. Reverse-proxies /api/ to the
 #                             api service. Frontend segment. Port 80.
 #
 #   api    (chiangyaw/api)    Spring MVC 5.3.17 WAR on Tomcat 9 / JDK 11. The
 #                             "crown jewel" banking API: login, balance, transfer.
 #                             DELIBERATELY vulnerable to Spring4Shell
-#                             (CVE-2022-22965); holds hardcoded DB creds and
-#                             priv-esc footholds. Backend segment. Port 8080.
+#                             (CVE-2022-22965); holds plaintext DB creds and
+#                             one randomized priv-esc path. Backend segment. Port 8080.
 #
 #   db     (chiangyaw/db)     Postgres 15 seeded with customer PII + balances
-#                             (Susan = $5,000). The exfiltration target. Backend
+#                             (random VIP victim per scenario). The exfiltration target. Backend
 #                             segment. Port 5432. Uses emptyDir so every pod
 #                             restart re-seeds a clean database.
 #
-#   c2     (chiangyaw/sirius) The attacker's Command-and-Control / exfil listener
+#   c2     (chiangyaw/sirius) The attacker's C2: exfil listener + flag scoreboard
 #                             (the sirius image run with args ["c2"]). Represents
 #                             infrastructure OUTSIDE the bank that receives the
 #                             stolen data. External segment. Port 9000.
@@ -50,7 +52,7 @@ metadata:
   name: sirius-bank
   labels:
     app.kubernetes.io/part-of: sirius-bank
-    purpose: cortex-demo
+    purpose: edr-lab
 # ---------------------------------------------------------------------------
 # db — Postgres (customer PII + balances)
 # ---------------------------------------------------------------------------
@@ -75,15 +77,14 @@ spec:
           imagePullPolicy: Always
           ports:
             - containerPort: 5432
+          envFrom:
+            - secretRef: { name: sirius-db }   # scripts/k8s-scenario.sh
           env:
-            - { name: POSTGRES_USER, value: bankapp }
-            - { name: POSTGRES_PASSWORD, value: "SuperSecretDbPass!2024" }
-            - { name: POSTGRES_DB, value: siriusbank }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           volumeMounts:
             - { name: pgdata, mountPath: /var/lib/postgresql/data }
           readinessProbe:
-            exec: { command: ["pg_isready", "-U", "bankapp", "-d", "siriusbank"] }
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "siriusbank"] }
             initialDelaySeconds: 5
             periodSeconds: 5
       volumes:
@@ -124,10 +125,11 @@ spec:
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
+          envFrom:
+            - secretRef: { name: sirius-api }  # scripts/k8s-scenario.sh
           env:
-            - { name: DB_URL, value: "jdbc:postgresql://db:5432/siriusbank" }
-            - { name: DB_USERNAME, value: bankapp }
-            - { name: DB_PASSWORD, value: "SuperSecretDbPass!2024" }
+            - { name: DB_HOST, value: db }
+            - { name: DB_PORT, value: "5432" }
           readinessProbe:
             httpGet: { path: /api/health, port: 8080 }
             initialDelaySeconds: 20
@@ -213,6 +215,8 @@ spec:
           image: docker.io/chiangyaw/sirius:latest
           imagePullPolicy: Always
           args: ["c2"]
+          envFrom:
+            - secretRef: { name: sirius-c2, optional: true }
           ports:
             - containerPort: 9000
           readinessProbe:

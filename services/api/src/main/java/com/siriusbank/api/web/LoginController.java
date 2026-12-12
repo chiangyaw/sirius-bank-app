@@ -9,10 +9,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Standard customer login. Susan authenticates here from the web UI.
+ * Standard customer login. The scenario's VIP customer authenticates here from
+ * the web UI (baseline traffic).
  *
  * NOTE (weak-by-design): passwords are stored/compared in plaintext and the query
- * is intentionally simple — this demo is about the exploit chain and Cortex
+ * is intentionally simple. This lab is about the exploit chain and EDR
  * detection, not about being a hardened auth service.
  */
 @RestController

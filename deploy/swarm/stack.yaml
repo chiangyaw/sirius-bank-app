@@ -1,0 +1,89 @@
+# =============================================================================
+# Sirius Bank: Docker Swarm stack (multi-node)
+# =============================================================================
+# Scenario values travel as Swarm *configs* rather than env, so they are
+# injected per-service and not visible in `docker service inspect`. Each
+# tier's wrapper sources its file at /run/sirius/scenario.env.
+#
+#   SC=$(./scripts/new-scenario.sh --print-dir)
+#   SCENARIO_DIR="$SC" STACK_TAG=$(basename "$SC" | tr 'A-Z' 'a-z') \
+#     docker stack deploy -c deploy/swarm/stack.yaml sirius
+#   # bank UI: http://<any-swarm-node>:8080
+#
+# Placement: add node labels so tiers land on different hosts (lateral
+# movement then crosses real machines). Optional; without labels Swarm
+# schedules freely:
+#   docker node update --label-add sirius.tier=web  <node-a>
+#   docker node update --label-add sirius.tier=app  <node-b>
+#   docker node update --label-add sirius.tier=data <node-c>
+#
+# Attack from a manager:
+#   docker run --rm --network sirius_frontend -e TARGET_URL=http://web \
+#     -e C2_URL=http://c2:9000 docker.io/chiangyaw/sirius:latest attack
+# (the overlay networks are created attachable for this reason)
+#
+# Reset = new scenario: docker stack rm sirius, then redeploy with a new $SC.
+# STACK_TAG makes config names unique per scenario (configs are immutable).
+# LAB ONLY.
+# =============================================================================
+version: "3.8"
+
+services:
+  db:
+    image: ${REGISTRY:-docker.io/chiangyaw}/db:latest
+    entrypoint: ["/bin/bash", "-c", "set -a; . /run/sirius/scenario.env; set +a; exec /usr/local/bin/sirius-entrypoint.sh postgres"]
+    configs:
+      - { source: db_env, target: /run/sirius/scenario.env, mode: 0400 }
+    networks: [backend]
+    deploy:
+      placement:
+        preferences: [{ spread: node.labels.sirius.tier }]
+      labels: { segment: backend }
+
+  api:
+    image: ${REGISTRY:-docker.io/chiangyaw}/api:latest
+    entrypoint: ["/bin/bash", "-c", "set -a; . /run/sirius/scenario.env; set +a; exec /usr/local/bin/entrypoint.sh"]
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+    configs:
+      - { source: api_env, target: /run/sirius/scenario.env, mode: 0400 }
+    networks: [backend, external]
+    deploy:
+      placement:
+        preferences: [{ spread: node.labels.sirius.tier }]
+      labels: { segment: backend }
+
+  web:
+    image: ${REGISTRY:-docker.io/chiangyaw}/web:latest
+    ports: ["${WEB_PORT:-8080}:80"]
+    networks: [frontend, backend]
+    deploy:
+      placement:
+        preferences: [{ spread: node.labels.sirius.tier }]
+      labels: { segment: frontend }
+
+  c2:
+    image: ${REGISTRY:-docker.io/chiangyaw}/sirius:latest
+    entrypoint: ["/bin/sh", "-c", "set -a; . /run/sirius/scenario.env; set +a; exec node src/index.js c2"]
+    configs:
+      - { source: c2_env, target: /run/sirius/scenario.env, mode: 0444 }
+    networks: [external]
+    deploy:
+      labels: { segment: external }
+
+configs:
+  db_env:
+    name: sirius_db_env_${STACK_TAG:?set STACK_TAG (unique per scenario)}
+    file: ${SCENARIO_DIR:?set SCENARIO_DIR}/db.env
+  api_env:
+    name: sirius_api_env_${STACK_TAG}
+    file: ${SCENARIO_DIR}/api.env
+  c2_env:
+    name: sirius_c2_env_${STACK_TAG}
+    file: ${SCENARIO_DIR}/c2.env
+
+networks:
+  frontend: { driver: overlay, attachable: true }
+  backend:  { driver: overlay, attachable: true }
+  external: { driver: overlay, attachable: true }
