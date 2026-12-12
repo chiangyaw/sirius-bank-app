@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Spin up a local kind cluster for the demo. Optional convenience path — a real
-# Cortex-instrumented cluster is preferred for the actual demo.
+# cluster with your EDR sensor installed is preferred for the actual demo.
 set -euo pipefail
 
 CLUSTER="${KIND_CLUSTER:-sirius-demo}"

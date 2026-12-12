@@ -1,5 +1,6 @@
-# Attacker C2 / exfil listener. Long-lived, in the "external" segment — it
-# represents infrastructure outside the bank that receives the stolen data.
+# Attacker C2: exfil listener + flag scoreboard. Long-lived, in the "external"
+# segment: it represents infrastructure outside the bank. It only gets the
+# flag HASHES (sirius-c2 Secret), never the flags.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,6 +22,8 @@ spec:
           image: ${REGISTRY}/sirius:latest
           imagePullPolicy: IfNotPresent
           args: ["c2"]
+          envFrom:
+            - secretRef: { name: sirius-c2, optional: true }
           ports:
             - containerPort: 9000
           readinessProbe:

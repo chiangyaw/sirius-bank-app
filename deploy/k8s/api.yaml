@@ -11,19 +11,21 @@ spec:
     metadata:
       labels: { app: api, segment: backend }
     spec:
-      # The entrypoint starts as root to plant the priv-esc footholds, then drops
-      # to the unprivileged 'tomcat' user via gosu — so the attacker's jump back
-      # to uid 0 is a real, observable transition for Cortex XDR.
+      # The entrypoint starts as root to plant the scenario (config creds, root
+      # flag, DBA pivot creds, ONE randomized privesc path), then drops to the
+      # unprivileged 'tomcat' user via gosu, so the attacker's jump back to
+      # uid 0 is a real, observable transition for the EDR.
       containers:
         - name: api
           image: ${REGISTRY}/api:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
+          envFrom:
+            - secretRef: { name: sirius-api }
           env:
-            - { name: DB_URL, value: "jdbc:postgresql://db:5432/siriusbank" }
-            - { name: DB_USERNAME, value: bankapp }
-            - { name: DB_PASSWORD, value: "SuperSecretDbPass!2024" }
+            - { name: DB_HOST, value: db }
+            - { name: DB_PORT, value: "5432" }
           readinessProbe:
             httpGet: { path: /api/health, port: 8080 }
             initialDelaySeconds: 20

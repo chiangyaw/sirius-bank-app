@@ -15,7 +15,7 @@ FROM tomcat:9.0.60-jdk11-openjdk-slim
 
 # Tools the post-exploitation steps rely on (credential access, DB looting, exfil).
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends sudo gosu postgresql-client curl ca-certificates && \
+    apt-get install -y --no-install-recommends sudo gosu postgresql-client curl ca-certificates findutils iproute2 procps && \
     rm -rf /var/lib/apt/lists/*
 
 # Run Tomcat as an unprivileged user so escalation to root is observable.
@@ -27,9 +27,10 @@ RUN rm -rf "$CATALINA_HOME"/webapps/*
 COPY --from=build /src/target/ROOT.war "$CATALINA_HOME"/webapps/ROOT.war
 RUN chown tomcat:tomcat "$CATALINA_HOME"/webapps/ROOT.war
 
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+COPY entrypoint.sh plant-footholds.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/plant-footholds.sh
 
 EXPOSE 8080
-# Entrypoint runs as root (to plant footholds) then drops to 'tomcat' via gosu.
+# Entrypoint runs as root to plant the scenario (random creds, flags, ONE
+# randomized priv-esc path) from env, then drops to 'tomcat' via gosu.
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

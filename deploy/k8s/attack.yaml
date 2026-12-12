@@ -2,8 +2,8 @@
 # Sirius Bank — AI attacker Job (concrete chiangyaw/sirius image)
 # =============================================================================
 # The AI attacker, run as a one-shot Job. Apply this AFTER all-in-one.yaml is up
-# to launch the full kill chain (Spring4Shell -> webshell -> drain funds ->
-# root -> dump DB -> exfil to C2):
+# to launch the full kill chain (Spring4Shell -> webshell -> user flag ->
+# drain VIP -> privesc -> root flag -> pivot to db -> db flag -> exfil to C2):
 #
 #   kubectl apply -f deploy/k8s/attack.yaml
 #   kubectl -n sirius-bank logs -f job/sirius-attack

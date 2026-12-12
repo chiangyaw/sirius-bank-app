@@ -37,8 +37,11 @@ terraform apply -var=cluster_name=sirius-demo    # region defaults to ap-southea
 eval "$(terraform output -raw ssm_start_session)"
 
 # 4. On the box, fire the kill chain at your bank endpoint.
-sudo /opt/sirius/attack.sh --target http://<bank-web-endpoint>
+sudo /opt/sirius/attack.sh --target http://<bank-web-endpoint> --c2-env /path/to/c2.env
 ```
+
+Copy the scenario's `c2.env` to the box first if you want flags scored. It holds
+hashes only, so it is safe to put on the attacker host.
 
 Tear down with `terraform destroy`.
 

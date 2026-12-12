@@ -1,35 +1,51 @@
 package com.siriusbank.api;
 
 import org.postgresql.ds.PGSimpleDataSource;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.PropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Properties;
 
 /**
- * Root application config: builds the JDBC DataSource from application.properties.
+ * Root application config: builds the JDBC DataSource from the external config
+ * file {@code <catalina.base>/conf/sirius-bank.properties}.
  *
- * DELIBERATE WEAKNESS: DB credentials live in application.properties (bundled in the
- * WAR) rather than a secret manager. Once the attacker has RCE, reading that file is a
- * one-line credential-access step (MITRE T1552.001).
+ * DELIBERATE WEAKNESS (MITRE T1552.001, credentials in files): every platform
+ * installer writes that file with the scenario's randomized DB credentials in
+ * plaintext, readable by the Tomcat service account. Once the attacker has RCE,
+ * reading it is a one-line credential-access step. The path is the same on
+ * container, Linux and Windows builds because Tomcat always sets catalina.base.
+ * Loaded with java.io (not a file: URL) so Windows paths work unchanged.
  */
 @Configuration
-@PropertySource("classpath:application.properties")
 public class AppConfig {
 
-    @Value("${db.url}")      private String dbUrl;
-    @Value("${db.username}") private String dbUsername;
-    @Value("${db.password}") private String dbPassword;
+    static Properties loadConfig() {
+        String base = System.getProperty("catalina.base", ".");
+        File file = new File(new File(base, "conf"), "sirius-bank.properties");
+        Properties props = new Properties();
+        try (InputStream in = new FileInputStream(file)) {
+            props.load(in);
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot read " + file.getAbsolutePath()
+                    + " (written by the scenario installer)", e);
+        }
+        return props;
+    }
 
     @Bean
     public DataSource dataSource() {
+        Properties p = loadConfig();
         PGSimpleDataSource ds = new PGSimpleDataSource();
-        ds.setUrl(dbUrl);
-        ds.setUser(dbUsername);
-        ds.setPassword(dbPassword);
+        ds.setUrl(p.getProperty("db.url"));
+        ds.setUser(p.getProperty("db.username"));
+        ds.setPassword(p.getProperty("db.password"));
         return ds;
     }
 

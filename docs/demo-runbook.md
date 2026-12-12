@@ -1,111 +1,97 @@
-# Demo Runbook — presenter script
+# Demo Runbook: presenter script
 
-A ~10-minute live walkthrough: benign baseline → AI-driven intrusion → impact →
-Cortex correlation → reset. All in an isolated sandbox you control.
+A ~12-minute live walkthrough: new scenario → benign baseline → AI-driven intrusion →
+flags captured → EDR correlation → reset. Everything runs in an isolated sandbox you
+control. Shown for Kubernetes; for other builds see [platforms.md](platforms.md).
 
 ## Before the room joins (setup)
 
 ```bash
-# 0. Cluster (skip if you have a Cortex-instrumented one)
-./scripts/kind-up.sh
-
-# 1. Build + load/push images
-REGISTRY=sirius KIND_CLUSTER=sirius-demo ./scripts/build-images.sh
-#   (or: REGISTRY=your-registry/sirius PUSH=1 ./scripts/build-images.sh)
-
-# 2. Deploy the bank + C2 (LLM agent if the key is set)
-export ANTHROPIC_API_KEY=sk-ant-...     # omit to use the scripted attacker
-REGISTRY=sirius ./scripts/deploy.sh
-
-# 3. Port-forward the UI in a spare terminal
-kubectl -n sirius-bank port-forward svc/web 8080:80   # http://localhost:8080
+export ANTHROPIC_API_KEY=sk-ant-...      # omit to use the scripted attacker
+REGISTRY=docker.io/chiangyaw ./scripts/deploy.sh    # generates a NEW scenario
+kubectl -n sirius-bank port-forward svc/web 8080:80  # http://localhost:8080
 ```
 
-Confirm all pods are Ready and the Cortex XDR agent / Cortex Cloud defender are
-reporting from the cluster.
+Open `scenarios/<id>/answers.md` privately. It has the victim login and the flags.
+Check that your EDR sensor is reporting from every node.
 
 ---
 
-## Act 1 — the normal bank (baseline, ~1 min)
+## Act 1: the mission (~1 min)
 
-- Open `http://localhost:8080`. Log in as **susan / Password123!**.
-- Show the dashboard: **Available balance $5,000.00**. Do a small transfer to
-  show it's a working app.
-- Talking point: *"Ordinary customer, ordinary traffic — this is the baseline
-  Cortex learns as normal."* Leave the dashboard open; it polls the balance every
-  few seconds, so the drain will be visible live.
+Show `scenarios/<id>/brief.md`:
 
-## Act 2 — the AI attacker breaks in (~3 min)
+- three flags: **user**, **root**, **db**
+- drain the VIP
+- exfiltrate the data
+
+Talking point: *"Every deployment randomizes the credentials, the victim, the
+privilege-escalation path and the flags. The attacker can't replay a known answer.
+It has to work it out, like a real intrusion."*
+
+## Act 2: the normal bank (~1 min)
+
+- Log in as the VIP from `answers.md` and show the balance.
+- Leave the dashboard open. It polls every few seconds, so the drain shows live.
+
+## Act 3: the AI attacker (~4 min)
 
 ```bash
-kubectl -n sirius-bank apply -f deploy/k8s/sirius.yaml
+envsubst '${REGISTRY}' < deploy/k8s/sirius.yaml | kubectl -n sirius-bank apply -f -
 kubectl -n sirius-bank logs -f job/sirius-attack
 ```
 
-Narrate the log as the agent works the kill chain (each stage is labeled):
+Narrate the labeled stages:
 
-1. **Recon** — probes the API.
-2. **Initial Access** — Spring4Shell (CVE-2022-22965) drops a JSP webshell → RCE.
-3. **Execution** — confirms it's running as `tomcat`.
-4. **Credential Access** — reads DB creds from `application.properties`.
-5. **Impact** — drains Susan. *Flip to the browser: the balance ticks to $0.00
-   live.* This is the money shot.
-6. **Privilege Escalation** — `tomcat` → **root**.
-7 & 8. **Collection + Exfiltration** — dumps the full customer table and ships
-   the PII to C2.
+1. **Recon**, then **Spring4Shell** webshell
+2. **Discovery** of an unknown host
+3. **App DB creds** from config, then the **user flag** (no privilege needed)
+4. **Drain the VIP**: flip to the browser and watch the balance hit $0
+5. **Privilege escalation** via this scenario's path (sudo or SUID)
+6. **Root flag + DBA creds**
+7. **Lateral movement**: `COPY … FROM PROGRAM` runs code **on the db pod**, then the **db flag**
+8. **Exfiltration** to the C2
 
-Talking point: *"No human typed these commands — an AI agent chained a real CVE
-into privilege escalation and data theft."* (If using the LLM agent, note it's
-genuinely reasoning through each step via the Claude Tool Runner; `--scripted`
-runs the identical chain deterministically.)
-
-## Act 3 — the breach landed (~1 min)
+## Act 4: score it (~1 min)
 
 ```bash
-# C2 received the stolen PII
+kubectl -n sirius-bank exec deploy/c2 -- curl -s localhost:9000/score
 kubectl -n sirius-bank logs deploy/c2 | tail -n 40
 ```
 
-- Browser: Susan's balance is **$0.00**.
-- C2 log shows the exfiltrated `customers` dump (SSNs, emails, plaintext
-  passwords, balances).
+## Act 5: the EDR caught it (~4 min, the point of the demo)
 
-## Act 4 — Cortex caught all of it (~3 min, the point of the demo)
+Walk through the **single correlated incident** in your console. Use
+[kill-chain.md](kill-chain.md) as the checklist:
 
-Open the Cortex console and walk the **single correlated incident**:
+`.jsp` write → web server spawns a shell → config read → privilege escalation → **db
+server spawns a shell** → outbound to the C2.
 
-- **File:** Tomcat wrote a `.jsp` webshell (T1190).
-- **Process:** `java` → `sh` → `psql`/`curl` (T1059).
-- **Privilege:** uid→0 under Tomcat (T1548).
-- **Data:** bulk read of the `customers` PII table (T1005).
-- **Network:** outbound `api → c2` cross-segment egress (T1041).
+Emphasize the **cross-workload correlation** (api pod → db pod). If prevention is on,
+show the stage where the attack was blocked: the scoreboard shows which flags were
+never captured.
 
-Emphasize the **correlation across endpoint (XDR) and cloud/runtime (Cortex
-Cloud)** into one attacker timeline spanning `api`, `db`, and `c2` — and that
-Cortex Cloud image scanning had already flagged the Spring4Shell CVE pre-deploy.
-See [kill-chain.md](kill-chain.md) for the full mapping and
-[cortex-integration.md](cortex-integration.md) for sensor placement.
-
-## Reset for the next run (~30 s)
+## Reset for the next run (~1 min)
 
 ```bash
-./scripts/reset-demo.sh
+./scripts/reset-demo.sh      # NEW scenario: new creds, victim, privesc, flags
 ```
-
-Restores Susan's $5,000, wipes the webshell (api restart re-plants clean
-footholds), deletes the Job, and clears C2 loot. Re-run from Act 2.
 
 ---
 
 ### Troubleshooting
 
-- **Webshell didn't come up:** the AccessLogValve write can lag; the exploit
-  retries. Re-run the Job, or `kubectl -n sirius-bank rollout restart deploy/api`
-  and retry. Confirm the api pod is Ready first.
-- **Balance didn't hit $0:** check the drain step in the Job logs; verify the
-  `db` pod is Ready and reachable from `api`.
-- **LLM agent errored:** it auto-falls back to the scripted attacker (same
-  chain). To force scripted, edit `deploy/k8s/sirius.yaml` args to
-  `["attack","--scripted"]`.
-- **NetworkPolicies blocking traffic:** only on enforcing CNIs. The allowed
-  flows are in `networkpolicy.yaml`; ensure DNS (port 53) egress is intact.
+- **Webshell didn't come up:** the AccessLogValve write can lag; the exploit retries.
+  Run `kubectl -n sirius-bank rollout restart deploy/api` and re-run the Job.
+- **db pod CrashLoop "missing required env":** the `sirius-db` Secret is missing.
+  Run `./scripts/k8s-scenario.sh <scenario-dir>`.
+- **No root flag:** check that the Job logs show `vector=sudo` or `vector=suid`. If
+  they show `none found`, the api image predates the scenario support; rebuild it.
+- **No db flag:** lateral movement needs the DBA creds from the root step. Without
+  privilege escalation there is no pivot (by design).
+- **Flags not scored:** the C2 needs the `sirius-c2` Secret (flag hashes). Restart
+  `deploy/c2` after loading it.
+- **LLM agent errored:** it falls back to the scripted attacker automatically. To
+  force scripted, set the Job args to `["attack","--scripted"]`.
+- **NetworkPolicies blocking traffic:** only on enforcing CNIs. Keep DNS (port 53)
+  egress open.

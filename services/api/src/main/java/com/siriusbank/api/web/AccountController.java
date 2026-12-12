@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Account balance + money movement. The /transfer endpoint is what the attacker
- * abuses to drain Susan's account once inside (MITRE T1565.001 — data manipulation).
+ * abuses to drain the VIP's account once inside (MITRE T1565.001 — data manipulation).
  */
 @RestController
 public class AccountController {
@@ -45,7 +45,7 @@ public class AccountController {
     /**
      * Withdraw / transfer funds out of an account. No authorization check on purpose:
      * whoever can reach this endpoint can move money — the attacker uses it (or a
-     * direct DB UPDATE) to zero out Susan's balance.
+     * direct DB UPDATE) to zero out the VIP's balance.
      */
     @PostMapping("/api/transfer")
     public Map<String, Object> transfer(@RequestParam String username,

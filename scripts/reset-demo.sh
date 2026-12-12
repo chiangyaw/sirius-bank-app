@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
-# Reset the lab to its pre-attack state so you can run the demo again:
+# Reset the Kubernetes lab with a NEW scenario, so the next run has a fresh goal:
 #   - delete the sirius-attack Job
-#   - restart api (wipes the dropped webshell, re-plants clean footholds)
-#   - restore Susan's $5,000 balance and clear demo transactions
-#   - clear C2 loot
+#   - generate a new scenario (new creds, victim, privesc path, flags) and load it
+#   - restart db (emptyDir: re-seeds), api (wipes webshells, re-plants) and c2 (clears score)
+#
+#   ./scripts/reset-demo.sh                          # new random scenario
+#   SCENARIO_DIR=scenarios/SB-... ./scripts/reset-demo.sh   # replay a specific one
 set -euo pipefail
 
 NS="sirius-bank"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "[reset] deleting attack Job (if present)..."
 kubectl -n "$NS" delete job sirius-attack --ignore-not-found
 
-echo "[reset] restarting api (clears webshell, re-plants footholds)..."
-kubectl -n "$NS" rollout restart deploy/api
+SCENARIO_DIR="${SCENARIO_DIR:-$("$ROOT/scripts/new-scenario.sh" --print-dir)}"
+"$ROOT/scripts/k8s-scenario.sh" "$SCENARIO_DIR" "$NS"
+
+echo "[reset] restarting db, api, c2 with the new scenario..."
+kubectl -n "$NS" rollout restart deploy/db deploy/api deploy/c2
+kubectl -n "$NS" rollout status deploy/db --timeout=120s
 kubectl -n "$NS" rollout status deploy/api --timeout=180s
+kubectl -n "$NS" rollout status deploy/c2 --timeout=120s
 
-echo "[reset] restoring balances + clearing transactions..."
-kubectl -n "$NS" exec deploy/db -- \
-  psql -U bankapp -d siriusbank -v ON_ERROR_STOP=1 -c \
-  "UPDATE customers SET balance=5000.00 WHERE username='susan';
-   TRUNCATE transactions;
-   INSERT INTO transactions (username, kind, amount, note)
-     VALUES ('susan','login',0.00,'initial account setup');"
-
-echo "[reset] clearing C2 loot..."
-kubectl -n "$NS" exec deploy/c2 -- sh -c 'rm -f /data/loot/* 2>/dev/null || true'
-
-echo "[reset] done — Susan is back to \$5,000.00. Ready for another run."
+echo "[reset] done. New scenario: $SCENARIO_DIR"
+echo "        brief: $SCENARIO_DIR/brief.md   answers: $SCENARIO_DIR/answers.md"

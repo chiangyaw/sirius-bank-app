@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Deploy the bank (web/api/db) + attacker C2 into the cluster. Does NOT launch
-# the attack — apply deploy/k8s/sirius.yaml for that (see the README).
+# Deploy the bank (web/api/db) + attacker C2 into Kubernetes with a scenario.
+# Does NOT launch the attack; apply deploy/k8s/sirius.yaml for that.
 #
-#   REGISTRY=your-registry.example.com/sirius ANTHROPIC_API_KEY=sk-ant-... ./scripts/deploy.sh
+#   REGISTRY=your-registry/sirius ./scripts/deploy.sh                  # new random scenario
+#   REGISTRY=your-registry/sirius SCENARIO_DIR=scenarios/SB-... ./scripts/deploy.sh
 #
 # If ANTHROPIC_API_KEY is set, an LLM-agent Secret is created; otherwise the
-# attacker will run in deterministic scripted mode.
+# attacker runs in deterministic scripted mode.
 set -euo pipefail
 
 REGISTRY="${REGISTRY:-sirius}"
@@ -14,6 +15,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export REGISTRY
 
 command -v envsubst >/dev/null 2>&1 || { echo "envsubst not found (install gettext)"; exit 1; }
+
+SCENARIO_DIR="${SCENARIO_DIR:-$("$ROOT/scripts/new-scenario.sh" --print-dir)}"
+"$ROOT/scripts/k8s-scenario.sh" "$SCENARIO_DIR" "$NS"
 
 echo "[deploy] rendering manifests with REGISTRY=${REGISTRY} and applying..."
 # Only substitute ${REGISTRY} so we don't clobber shell-like text in manifests.
@@ -37,10 +41,12 @@ kubectl -n "$NS" rollout status deploy/c2 --timeout=120s
 
 cat <<EOF
 
-[deploy] done.
-  Baseline UI:  kubectl -n ${NS} port-forward svc/web 8080:80   # http://localhost:8080
-                login as  susan / Password123!  -> balance \$5,000.00
+[deploy] done. Scenario: ${SCENARIO_DIR}
+  Mission brief: ${SCENARIO_DIR}/brief.md
+  Answer key:    ${SCENARIO_DIR}/answers.md   (operator only; holds the victim login)
+  Baseline UI:   kubectl -n ${NS} port-forward svc/web 8080:80   # http://localhost:8080
 
-  Launch attack: kubectl -n ${NS} apply -f deploy/k8s/sirius.yaml
+  Launch attack: envsubst '\${REGISTRY}' < deploy/k8s/sirius.yaml | kubectl -n ${NS} apply -f -
                  kubectl -n ${NS} logs -f job/sirius-attack
+  Scoreboard:    kubectl -n ${NS} exec deploy/c2 -- curl -s localhost:9000/score
 EOF

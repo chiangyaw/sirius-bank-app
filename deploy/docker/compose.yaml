@@ -1,0 +1,74 @@
+# =============================================================================
+# Sirius Bank: Docker / Docker Compose deployment (single host)
+# =============================================================================
+#   SC=$(./scripts/new-scenario.sh --print-dir)         # new random scenario
+#   SCENARIO_DIR="$SC" docker compose -f deploy/docker/compose.yaml up -d
+#   # bank UI: http://<host>:8080   victim login: see $SC/answers.md
+#
+# Fire the attack (from this host, against the published web port):
+#   SCENARIO_DIR="$SC" docker compose -f deploy/docker/compose.yaml --profile attack run --rm sirius
+#
+# Reset = new scenario:  docker compose ... down -v, then repeat with a new $SC.
+#
+# Three networks model the segments: web is the only service on "frontend"
+# AND "backend"; db is reachable only from api; c2 sits on "external" with api
+# (the exfil path) and the attacker.
+# Images default to docker.io/chiangyaw/*; override with REGISTRY=...
+# LAB ONLY. Never expose these ports to the internet.
+# =============================================================================
+name: sirius-bank
+
+services:
+  db:
+    image: ${REGISTRY:-docker.io/chiangyaw}/db:latest
+    env_file: ${SCENARIO_DIR:?set SCENARIO_DIR to a scripts/new-scenario.sh output dir}/db.env
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "siriusbank"]
+      interval: 5s
+      retries: 30
+    labels: { segment: backend }
+
+  api:
+    image: ${REGISTRY:-docker.io/chiangyaw}/api:latest
+    env_file: ${SCENARIO_DIR}/api.env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend, external]
+    labels: { segment: backend }
+
+  web:
+    image: ${REGISTRY:-docker.io/chiangyaw}/web:latest
+    depends_on: [api]
+    ports: ["${WEB_PORT:-8080}:80"]
+    networks: [frontend, backend]
+    labels: { segment: frontend }
+
+  c2:
+    image: ${REGISTRY:-docker.io/chiangyaw}/sirius:latest
+    command: ["c2"]
+    env_file: ${SCENARIO_DIR}/c2.env
+    networks: [external]
+    labels: { segment: external }
+
+  # The attacker: only started with `--profile attack`. It enters through the
+  # web tier, like an internet attacker would.
+  sirius:
+    image: ${REGISTRY:-docker.io/chiangyaw}/sirius:latest
+    profiles: [attack]
+    command: ["attack"]
+    environment:
+      TARGET_URL: http://web
+      C2_URL: http://c2:9000
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SIRIUS_MODEL: ${SIRIUS_MODEL:-claude-opus-4-8}
+    networks: [frontend, external]
+    labels: { segment: external }
+
+networks:
+  frontend: {}
+  backend: {}
+  external: {}

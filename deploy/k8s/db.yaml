@@ -17,17 +17,17 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5432
+          # Randomized scenario values (scripts/k8s-scenario.sh). POSTGRES_USER is
+          # the superuser; the app gets a separate least-privilege role.
+          envFrom:
+            - secretRef: { name: sirius-db }
           env:
-            # Match services/db/init/01-seed.sql and the api's DB creds.
-            - { name: POSTGRES_USER, value: bankapp }
-            - { name: POSTGRES_PASSWORD, value: "SuperSecretDbPass!2024" }
-            - { name: POSTGRES_DB, value: siriusbank }
             # Seed init only runs on an empty data dir; emptyDir keeps it fresh per pod.
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           volumeMounts:
             - { name: pgdata, mountPath: /var/lib/postgresql/data }
           readinessProbe:
-            exec: { command: ["pg_isready", "-U", "bankapp", "-d", "siriusbank"] }
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "siriusbank"] }
             initialDelaySeconds: 5
             periodSeconds: 5
       volumes:
