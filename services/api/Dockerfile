@@ -14,8 +14,22 @@ RUN mvn -q -B clean package
 FROM tomcat:9.0.60-jdk11-openjdk-slim
 
 # Tools the post-exploitation steps rely on (credential access, DB looting, exfil).
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends sudo gosu postgresql-client curl ca-certificates findutils iproute2 procps && \
+# The pinned Tomcat image is Debian 11 "bullseye", which is end-of-life: its
+# packages are moving off the live mirrors to archive.debian.org. Try the live
+# mirrors first, then fall back to the archive (with and without security).
+ARG PKGS="sudo gosu postgresql-client curl ca-certificates findutils iproute2 procps"
+RUN set -eux; \
+    install_pkgs() { apt-get update && apt-get install -y --no-install-recommends $PKGS; }; \
+    use_archive() { \
+      rm -f /etc/apt/sources.list.d/*; \
+      echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99archive; \
+      echo "deb http://archive.debian.org/debian bullseye main" > /etc/apt/sources.list; \
+      [ "$1" = security ] && echo "deb http://archive.debian.org/debian-security bullseye-security main" >> /etc/apt/sources.list; \
+      rm -rf /var/lib/apt/lists/*; \
+    }; \
+    install_pkgs \
+      || { use_archive security; install_pkgs; } \
+      || { use_archive; install_pkgs; }; \
     rm -rf /var/lib/apt/lists/*
 
 # Run Tomcat as an unprivileged user so escalation to root is observable.
